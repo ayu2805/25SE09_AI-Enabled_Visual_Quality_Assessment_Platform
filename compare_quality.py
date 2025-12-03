@@ -44,7 +44,7 @@ def get_brisque_score(image_path):
         score = -1
     return score
 
-def compare_images(img1_path, img2_path):
+def compare_quality(img1_path, img2_path):
     metrics = {
         "Image 1": {
             "Laplacian Variance (Sharpness)": get_laplacian_variance(img1_path),
@@ -105,4 +105,4 @@ if __name__ == "__main__":
     parser.add_argument("--second", help="Path to the second image")
     args = parser.parse_args()
 
-    compare_images(args.first, args.second)
+    compare_quality(args.first, args.second)
