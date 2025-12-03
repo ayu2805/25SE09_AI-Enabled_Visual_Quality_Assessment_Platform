@@ -27,6 +27,25 @@ def resize_to_smaller(imageA, imageB):
 
     return imageA_resized, imageB_resized
 
+def get_psnr(imageA, imageB):
+    return cv2.PSNR(imageA, imageB)
+
+def get_histogram_correlation(imageA, imageB):
+    hsvA = cv2.cvtColor(imageA, cv2.COLOR_BGR2HSV)
+    hsvB = cv2.cvtColor(imageB, cv2.COLOR_BGR2HSV)
+    
+    total_score = 0
+    for i in range(3):
+        histA = cv2.calcHist([hsvA], [i], None, [256], [0, 256])
+        histB = cv2.calcHist([hsvB], [i], None, [256], [0, 256])
+        
+        cv2.normalize(histA, histA, 0, 1, cv2.NORM_MINMAX)
+        cv2.normalize(histB, histB, 0, 1, cv2.NORM_MINMAX)
+        
+        total_score += cv2.compareHist(histA, histB, cv2.HISTCMP_CORREL)
+    
+    return total_score / 3
+
 def compare_images(imageA_path, imageB_path, results_dir, min_area):
     imageA = cv2.imread(imageA_path)
     imageB = cv2.imread(imageB_path)
@@ -36,6 +55,9 @@ def compare_images(imageA_path, imageB_path, results_dir, min_area):
         return
 
     imageA, imageB = resize_to_smaller(imageA, imageB)
+
+    psnr_value = get_psnr(imageA, imageB)
+    hist_score = get_histogram_correlation(imageA, imageB)
 
     grayA = cv2.cvtColor(imageA, cv2.COLOR_BGR2GRAY)
     grayB = cv2.cvtColor(imageB, cv2.COLOR_BGR2GRAY)
@@ -55,8 +77,11 @@ def compare_images(imageA_path, imageB_path, results_dir, min_area):
     vis_boxes = imageA.copy()
     overlay_base = imageA.copy()
 
-    print(f"SSIM: {score}")
-    print(f"Similarity Score: {float(score*100):.2f}%")
+    print(f"--- Comparison Metrics ---")
+    print(f"SSIM Score: {float(score):.4f} (1.0 is identical)")
+    print(f"PSNR Value: {psnr_value:.2f} dB")
+    print(f"Histogram Correlation: {hist_score:.4f} (1.0 is identical)")
+    print(f"--------------------------")
     print(f"Found {len(cnts)} raw contours.")
 
     filtered_count = 0
