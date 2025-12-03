@@ -27,7 +27,7 @@ def resize_to_smaller(imageA, imageB):
 
     return imageA_resized, imageB_resized
 
-def compare_images(imageA_path, imageB_path, results_dir):
+def compare_images(imageA_path, imageB_path, results_dir, min_area):
     imageA = cv2.imread(imageA_path)
     imageB = cv2.imread(imageB_path)
 
@@ -44,30 +44,60 @@ def compare_images(imageA_path, imageB_path, results_dir):
     diff = (diff * 255).astype("uint8")
 
     heatmap_input = 255 - diff
-    heatmap = cv2.applyColorMap(heatmap_input, cv2.COLORMAP_TURBO)
+    heatmap = cv2.applyColorMap(heatmap_input, cv2.COLORMAP_JET)
+    
+    thresh = cv2.threshold(diff, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)[1]
+    
+    cnts = cv2.findContours(thresh.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cnts = cnts[0] if len(cnts) == 2 else cnts[1]
+
+    mask = np.zeros(imageA.shape, dtype="uint8")
+    vis_boxes = imageA.copy()
+    overlay_base = imageA.copy()
 
     print(f"SSIM: {score}")
     print(f"Similarity Score: {float(score*100):.2f}%")
+    print(f"Found {len(cnts)} raw contours.")
 
-    diff_path = os.path.join(results_dir, "differences.png")
+    filtered_count = 0
+    for c in cnts:
+        if cv2.contourArea(c) > min_area:
+            filtered_count += 1
+            (x, y, w, h) = cv2.boundingRect(c)
+            
+            cv2.rectangle(vis_boxes, (x, y), (x + w, y + h), (0, 255, 0), 2)
+            
+            cv2.drawContours(mask, [c], 0, (0, 0, 255), -1)
+            cv2.drawContours(overlay_base, [c], 0, (0, 0, 255), -1)
+
+    overlay = cv2.addWeighted(imageA, 0, overlay_base, 1, 0)
+
+    print(f"Contours remaining after filter: {filtered_count}")
+
+    thresh_path = os.path.join(results_dir, "threshold.png")
+    mask_path = os.path.join(results_dir, "mask.png")
+    boxes_path = os.path.join(results_dir, "boxes.png")
+    overlay_path = os.path.join(results_dir, "overlay.png")
     heatmap_path = os.path.join(results_dir, "heatmap.png")
     
-    cv2.imwrite(diff_path, diff)
     cv2.imwrite(heatmap_path, heatmap)
+    cv2.imwrite(thresh_path, thresh)
+    cv2.imwrite(mask_path, mask)
+    cv2.imwrite(boxes_path, vis_boxes)
+    cv2.imwrite(overlay_path, overlay)
     
-    print(f"Difference map saved to: {diff_path}")
-    print(f"Heat map saved to: {heatmap_path}")
+    print(f"Saved: {thresh_path}")
+    print(f"Saved: {mask_path}")
+    print(f"Saved: {boxes_path}")
+    print(f"Saved: {overlay_path}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("first", help="Path to the first image")
     parser.add_argument("second", help="Path to the second image")
-    parser.add_argument(
-        "--results-dir",
-        default="results",
-        help="Directory to store output files (default: results/)",
-    )
+    parser.add_argument("--min-area", type=int, default=100, help="Minimum contour area to consider a difference")
+    parser.add_argument("--results-dir", default="results", help="Directory to store output files (default: results/)",)
     args = parser.parse_args()
     results_dir = ensure_results_dir(args.results_dir)
 
-    compare_images(args.first, args.second, results_dir)
+    compare_images(args.first, args.second, results_dir, args.min_area)
