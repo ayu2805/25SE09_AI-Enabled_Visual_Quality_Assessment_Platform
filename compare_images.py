@@ -46,7 +46,7 @@ def get_histogram_correlation(imageA, imageB):
     
     return total_score / 3
 
-def compare_images(imageA_path, imageB_path, results_dir, min_area):
+def compare_differences(imageA_path, imageB_path, results_dir, min_area):
     imageA = cv2.imread(imageA_path)
     imageB = cv2.imread(imageB_path)
 
@@ -125,4 +125,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     results_dir = ensure_results_dir(args.results_dir)
 
-    compare_images(args.first, args.second, results_dir, args.min_area)
+    compare_differences(args.first, args.second, results_dir, args.min_area)
