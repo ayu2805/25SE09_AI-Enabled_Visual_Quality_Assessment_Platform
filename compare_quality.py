@@ -74,19 +74,30 @@ def compare_images(img1_path, img2_path):
 
     print(f"{'Metric':<20} | {'Image 1':<15} | {'Image 2':<15} | {'Better Image'}")
     print("-" * 65)
-
+    
     display_keys = ["Sharpness", "Noise Score", "Entropy", "BRISQUE", "Quality Score"]
     
     for key in display_keys:
         val1 = metrics["Image 1"][key]
         val2 = metrics["Image 2"][key]
-
+        
         if key == "BRISQUE":
             winner = "Image 1" if val1 < val2 else "Image 2"
         else:
             winner = "Image 1" if val1 > val2 else "Image 2"
-
+            
         print(f"{key:<20} | {val1:<15.4f} | {val2:<15.4f} | {winner}")
+
+    score1 = metrics["Image 1"]["Quality Score"]
+    score2 = metrics["Image 2"]["Quality Score"]
+
+    print("-" * 65)
+    if score1 > score2:
+        print(f"CONCLUSION: Image 1 ({img1_path}) has better quality.")
+    elif score2 > score1:
+        print(f"CONCLUSION: Image 2 ({img2_path}) has better quality.")
+    else:
+        print("CONCLUSION: Both images have identical quality scores.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
