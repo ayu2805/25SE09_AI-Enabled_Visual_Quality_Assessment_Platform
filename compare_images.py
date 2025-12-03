@@ -1,12 +1,12 @@
 import argparse
 import cv2
 import os
+import numpy as np
 from skimage.metrics import structural_similarity
 
 def ensure_results_dir(path="results"):
     os.makedirs(path, exist_ok=True)
     return path
-
 
 def resize_to_smaller(imageA, imageB):
     h1, w1 = imageA.shape[:2]
@@ -43,11 +43,20 @@ def compare_images(imageA_path, imageB_path, results_dir):
     (score, diff) = structural_similarity(grayA, grayB, full=True)
     diff = (diff * 255).astype("uint8")
 
+    heatmap_input = 255 - diff
+    heatmap = cv2.applyColorMap(heatmap_input, cv2.COLORMAP_TURBO)
+
     print(f"SSIM: {score}")
-    print(f"Similarity Score: {float(score*100)}")
+    print(f"Similarity Score: {float(score*100):.2f}%")
 
     diff_path = os.path.join(results_dir, "differences.png")
+    heatmap_path = os.path.join(results_dir, "heatmap.png")
+    
     cv2.imwrite(diff_path, diff)
+    cv2.imwrite(heatmap_path, heatmap)
+    
+    print(f"Difference map saved to: {diff_path}")
+    print(f"Heat map saved to: {heatmap_path}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
