@@ -118,8 +118,8 @@ def compare_differences(imageA_path, imageB_path, results_dir, min_area):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("first", help="Path to the first image")
-    parser.add_argument("second", help="Path to the second image")
+    parser.add_argument("--first", help="Path to the first image")
+    parser.add_argument("--second", help="Path to the second image")
     parser.add_argument("--min-area", type=int, default=100, help="Minimum contour area to consider a difference")
     parser.add_argument("--results-dir", default="results", help="Directory to store output files (default: results/)",)
     args = parser.parse_args()
