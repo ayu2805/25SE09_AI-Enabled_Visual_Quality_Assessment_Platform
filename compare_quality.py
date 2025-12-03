@@ -47,14 +47,14 @@ def get_brisque_score(image_path):
 def compare_images(img1_path, img2_path):
     metrics = {
         "Image 1": {
-            "Sharpness": get_laplacian_variance(img1_path),
-            "Noise Score": get_snr(img1_path),
+            "Laplacian Variance (Sharpness)": get_laplacian_variance(img1_path),
+            "SNR (Noise Score)": get_snr(img1_path),
             "Entropy": get_entropy(img1_path),
             "BRISQUE": get_brisque_score(img1_path)
         },
         "Image 2": {
-            "Sharpness": get_laplacian_variance(img2_path),
-            "Noise Score": get_snr(img2_path),
+            "Laplacian Variance (Sharpness)": get_laplacian_variance(img2_path),
+            "SNR (Noise Score)": get_snr(img2_path),
             "Entropy": get_entropy(img2_path),
             "BRISQUE": get_brisque_score(img2_path)
         }
@@ -101,8 +101,8 @@ def compare_images(img1_path, img2_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("first", help="Path to the first image")
-    parser.add_argument("second", help="Path to the second image")
+    parser.add_argument("--first", help="Path to the first image")
+    parser.add_argument("--second", help="Path to the second image")
     args = parser.parse_args()
 
     compare_images(args.first, args.second)
