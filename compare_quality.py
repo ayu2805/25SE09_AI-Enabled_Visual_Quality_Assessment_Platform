@@ -60,13 +60,13 @@ def compare_quality(img1_path, img2_path):
         }
     }
 
-    max_sharp = max(metrics["Image 1"]["Sharpness"], metrics["Image 2"]["Sharpness"]) or 1
-    max_noise = max(metrics["Image 1"]["Noise Score"], metrics["Image 2"]["Noise Score"]) or 1
+    max_sharp = max(metrics["Image 1"]["Laplacian Variance (Sharpness)"], metrics["Image 2"]["Laplacian Variance (Sharpness)"]) or 1
+    max_noise = max(metrics["Image 1"]["SNR (Noise Score)"], metrics["Image 2"]["SNR (Noise Score)"]) or 1
     max_ent = max(metrics["Image 1"]["Entropy"], metrics["Image 2"]["Entropy"]) or 1
 
     for img in ["Image 1", "Image 2"]:
-        n_sharp = metrics[img]["Sharpness"] / max_sharp
-        n_noise = metrics[img]["Noise Score"] / max_noise
+        n_sharp = metrics[img]["Laplacian Variance (Sharpness)"] / max_sharp
+        n_noise = metrics[img]["SNR (Noise Score)"] / max_noise
         n_ent = metrics[img]["Entropy"] / max_ent
         
         score = (0.4 * n_sharp) + (0.3 * n_noise) + (0.3 * n_ent)
@@ -75,7 +75,7 @@ def compare_quality(img1_path, img2_path):
     print(f"{'Metric':<20} | {'Image 1':<15} | {'Image 2':<15} | {'Better Image'}")
     print("-" * 65)
     
-    display_keys = ["Sharpness", "Noise Score", "Entropy", "BRISQUE", "Quality Score"]
+    display_keys = ["Laplacian Variance (Sharpness)", "SNR (Noise Score)", "Entropy", "BRISQUE", "Quality Score"]
     
     for key in display_keys:
         val1 = metrics["Image 1"][key]
@@ -101,8 +101,8 @@ def compare_quality(img1_path, img2_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--first", help="Path to the first image")
-    parser.add_argument("--second", help="Path to the second image")
+    parser.add_argument("first_image", help="Path to the first image")
+    parser.add_argument("second_image", help="Path to the second image")
     args = parser.parse_args()
 
-    compare_quality(args.first, args.second)
+    compare_quality(args.first_image, args.second_image)
