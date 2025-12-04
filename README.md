@@ -29,7 +29,8 @@ This script evaluates and compares the technical quality of two images to determ
 * Laplacian Variance: Measures sharpness/focus.
 * SNR: Signal-to-Noise Ratio.
 * Entropy: Measures information content/detail.
-* BRISQUE: Blind/Referenceless Image Spatial Quality Evaluator.  
+* BRISQUE: Blind/Referenceless Image Spatial Quality Evaluator.
+
 **Scoring:** Calculates a weighted "Quality Score" to declare a winner.
 
 ### Usage
