@@ -1,4 +1,4 @@
-# PixAnalyzer
+# PixAnalyser
 This repository contains two Python scripts for analyzing and comparing images: one for detecting visual differences between two images and another for comparing their technical quality.
 
 ## 1. compare_differences.py
