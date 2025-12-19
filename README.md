@@ -1,50 +1,85 @@
 # PixAnalyser
-This repository contains two Python scripts for analyzing and comparing images: one for detecting visual differences between two images and another for comparing their technical quality.
 
-## 1. compare_differences.py
-This script identifies visual differences between two images using Structural Similarity Index (SSIM). It generates visualization masks, bounding boxes around differences, and heatmaps.
+This repository contains a unified tool for analyzing and comparing images, focusing on both visual differences and technical quality metrics.
 
-### Features
-**Metrics:** Calculates SSIM, PSNR, and Histogram Correlation.  
-**Visualizations:** Saves threshold maps, difference masks, bounding boxes, overlays, and heatmaps.  
-**Filtering:** Allows filtering of small differences based on contour area.  
+## Features
 
-### Usage
-```py
-python compare_differences.py first_image.jpg second_image.jpg --min-area 100 --results-dir results/
+### 1. Visual Difference Analysis (Full-Reference)
+
+Uses the **Structural Similarity Index (SSIM)** to identify changes between two images.
+
+* **Metrics:** Calculates SSIM, PSNR (Peak Signal-to-Noise Ratio), and Histogram Correlation.
+* **Visualizations:** Generates and saves:
+* `diff_heatmap.png`: Heatmap highlighting change intensity.
+* `diff_thresh.png`: Binary threshold map of differences.
+* `diff_boxes.png`: Reference image with bounding boxes around detected changes.
+* `diff_mask.png`: A white-on-black mask of the specific changed pixels.
+
+
+* **Intelligent Resizing:** Automatically matches the dimensions of the two images before comparison.
+
+### 2. Technical Quality Assessment (No-Reference)
+
+Evaluates images based on human-perceptual and statistical quality markers.
+
+* **Laplacian Variance:** Measures sharpness and focus.
+* **SNR:** Signal-to-Noise Ratio to estimate grain/noise levels.
+* **Entropy:** Measures information content and level of detail.
+* **BRISQUE:** Blind/Referenceless Image Spatial Quality Evaluator for naturalness scores.
+* **Automated Scoring:** Provides a weighted "Final Score" to objectively determine which image is of higher quality.
+
+---
+
+## Usage
+
+You can run the analysis through `pix-analyse.py`. By default, it runs the visual difference analysis.
+
+```sh
+python pix-analyse.py image_a.jpg image_b.jpg [OPTIONS]
+
 ```
 
-| Argument      | Description                                                                            |
-|---------------|----------------------------------------------------------------------------------------|
-| first_image   | Path to the reference image.                                                           |
-| second_image  | Path to the second image to compare.                                                   |
-| --min-area    | (Optional) Minimum contour area (in pixels) to register as a difference. Default: 100. |
-| --results-dir | (Optional) Folder to save output visualizations. Default: results/.                    |
+### Options
 
-## 2. compare_quality.py
-This script evaluates and compares the technical quality of two images to determine which one is "better" based on statistical metrics.
+| Argument | Flag | Description |
+| --- | --- | --- |
+| **First Image** | `N/A` | Path to the reference image. |
+| **Second Image** | `N/A` | Path to the second image to compare. |
+| **Min Area** | `--min-area` | Minimum contour area (in pixels) to register as a difference. Default: 100. |
+| **Results Dir** | `--results-dir` | Folder to save output visualizations. Default: `results/`. |
+| **Compare Quality** | `--compare-quality` or `-cq` | Enable the technical quality assessment (No-Reference IQA). |
 
-### Features
-**Metrics:**
-* Laplacian Variance: Measures sharpness/focus.
-* SNR: Signal-to-Noise Ratio.
-* Entropy: Measures information content/detail.
-* BRISQUE: Blind/Referenceless Image Spatial Quality Evaluator.
+### Example Command
 
-**Scoring:** Calculates a weighted "Quality Score" to declare a winner.
+```sh
+python pix-analyse.py original.png distorted.png -cq --min-area 200 --results-dir analysis_output/
 
-### Usage
-```py
-python compare_quality.py first_image.jpg second_image.jpg
 ```
 
-| Argument     | Description               |
-|--------------|---------------------------|
-| first_image  | Path to the first image.  |
-| second_image | Path to the second image. |
+---
 
-### Requirements
+## Requirements
+
 Ensure you have the following Python packages installed:
+
 ```sh
 pip install opencv-python numpy scikit-image brisque
+
 ```
+
+or
+
+```sh
+pip install -r requirements.txt
+
+```
+
+---
+
+## Technical Background
+
+The tool utilizes a **Top-Down approach** for quality assessment by combining pixel-level fidelity (PSNR/SSIM) with high-level statistical features (BRISQUE).
+
+* **SSIM** focuses on structural changes rather than just pixel intensity.
+* **BRISQUE** evaluates the "naturalness" of an image without needing a reference.
+* **Entropy and Sharpness** are critical for distinguishing between authentic detail and technical distortions like Gaussian blur.
