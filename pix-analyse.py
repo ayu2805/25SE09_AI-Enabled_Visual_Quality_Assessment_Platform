@@ -103,20 +103,25 @@ class Pipeline:
                 "BRISQUE": self.iqa.get_brisque(img)
             }
 
-        # Calculate custom weighted Quality Score
+        w = {"Sharpness": 0.4, "SNR": 0.3, "Entropy": 0.2, "BRISQUE": 0.1}
+        
         for name in data:
-            s_norm = data[name]["Sharpness"] / max(data["Image 1"]["Sharpness"], data["Image 2"]["Sharpness"])
-            n_norm = data[name]["SNR"] / max(data["Image 1"]["SNR"], data["Image 2"]["SNR"])
-            e_norm = data[name]["Entropy"] / max(data["Image 1"]["Entropy"], data["Image 2"]["Entropy"])
-            data[name]["Final Score"] = (0.4 * s_norm) + (0.3 * n_norm) + (0.3 * e_norm)
+            s_val = data[name]["Sharpness"] / max(data["Image 1"]["Sharpness"], data["Image 2"]["Sharpness"])
+            n_val = data[name]["SNR"] / max(data["Image 1"]["SNR"], data["Image 2"]["SNR"])
+            e_val = data[name]["Entropy"] / max(data["Image 1"]["Entropy"], data["Image 2"]["Entropy"])
+            b_val = data[name]["BRISQUE"] / max(data["Image 1"]["BRISQUE"], data["Image 2"]["BRISQUE"])
+            
+            data[name]["IQS"] = (w["Sharpness"] * s_val) + (w["SNR"] * n_val) + (w["Entropy"] * e_val) - (w["BRISQUE"] * b_val)
 
-        # Print Table
         header = f"{'Metric':<20} | {'Image 1':<15} | {'Image 2':<15} | {'Winner'}"
         print(header + "\n" + "-" * len(header))
 
-        for key in ["Sharpness", "SNR", "Entropy", "BRISQUE", "Final Score"]:
+        for key in ["Sharpness", "SNR", "Entropy", "BRISQUE"] + ["IQS"]:
             v1, v2 = data["Image 1"][key], data["Image 2"][key]
-            winner = "Img 1" if (v1 < v2 if key == "BRISQUE" else v1 > v2) else "Img 2"
+            if key == "BRISQUE":
+                winner = "Img 1" if v1 < v2 else "Img 2"
+            else:
+                winner = "Img 1" if v1 > v2 else "Img 2"
             print(f"{key:<20} | {v1:<15.4f} | {v2:<15.4f} | {winner}")
 
     def run_difference_analysis(self):
@@ -166,8 +171,9 @@ if __name__ == "__main__":
 
     try:
         pipe = Pipeline(args)
-        pipe.run_difference_analysis()
         if args.compare_quality:
             pipe.run_quality_check()
+        else:
+            pipe.run_difference_analysis()
     except Exception as e:
         print(f"Error: {e}")
