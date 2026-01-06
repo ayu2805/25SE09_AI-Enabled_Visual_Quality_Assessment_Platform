@@ -7,8 +7,8 @@ from appium.options.android import UiAutomator2Options
 from selenium.webdriver.support.ui import WebDriverWait
 
 parser = argparse.ArgumentParser(description='Appium setup for Android automation.')
-parser.add_argument('--app_package', type=str, required=True, help='The app package name.')
-parser.add_argument('--app_activity', type=str, required=True, help='The app activity name.')
+parser.add_argument('app_package', type=str, help='The app package name.')
+parser.add_argument('app_activity', type=str, help='The app activity name.')
 args = parser.parse_args()
 
 APP_PACKAGE = args.app_package
