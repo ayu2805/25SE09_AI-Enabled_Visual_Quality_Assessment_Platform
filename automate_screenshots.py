@@ -1,6 +1,14 @@
 import argparse
+import os
+import time
 from appium import webdriver
 from appium.options.android import UiAutomator2Options
+from selenium.webdriver.support.ui import WebDriverWait
+
+SCREENSHOT_FOLDER = 'screenshots'
+
+if not os.path.exists(SCREENSHOT_FOLDER):
+    os.makedirs(SCREENSHOT_FOLDER)
 
 parser = argparse.ArgumentParser(description='Appium setup for Android automation.')
 parser.add_argument('--app_package', type=str, required=True, help='The app package name.')
@@ -17,6 +25,16 @@ options.no_reset = True
 
 driver = webdriver.Remote('http://localhost:4723', options=options)
 
-driver.save_screenshot('screenshot.png')
+APP_PACKAGE = args.app_package
 
-driver.quit()
+try:
+    WebDriverWait(driver, 60).until(lambda d: d.current_package == APP_PACKAGE)
+
+    if driver.current_package == APP_PACKAGE:
+        timestamp = time.strftime("%Y%m%d-%H%M%S")
+        filename = f"screenshot_{timestamp}.png"
+        filepath = os.path.join(SCREENSHOT_FOLDER, filename)
+        driver.save_screenshot(filepath)
+
+finally:
+    driver.quit()
