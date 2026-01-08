@@ -33,6 +33,7 @@ seen_hashes = set()
 
 try:
     WebDriverWait(driver, 60).until(lambda d: d.current_package == APP_PACKAGE)
+    print("Monitoring started. Ctrl + C to exit.")
 
     while True:
         try:
@@ -57,6 +58,9 @@ try:
 
         except Exception:
             break
+
+except KeyboardInterrupt:
+    print("\nStopping...")
 
 finally:
     driver.quit()
