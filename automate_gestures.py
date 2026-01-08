@@ -18,21 +18,26 @@ def get_device_info():
     
     sw, sh = int(size_match.group(1)), int(size_match.group(2))
     
+    model = run_adb("shell getprop ro.product.model")
+    codename = run_adb("shell getprop ro.product.device")
+    
     event_out = run_adb("shell getevent -p")
     devices = event_out.split("add device")
     for block in devices:
         if "ABS_MT_POSITION_X" in block or "0035" in block:
-            path = re.search(r"(/dev/input/event\d+)", block).group(1)
-            max_x = int(re.search(r"0035.*?max (\d+)", block).group(1))
-            max_y = int(re.search(r"0036.*?max (\d+)", block).group(1))
-            return sw, sh, path, max_x, max_y
+            path_match = re.search(r"(/dev/input/event\d+)", block)
+            if path_match:
+                path = path_match.group(1)
+                max_x = int(re.search(r"0035.*?max (\d+)", block).group(1))
+                max_y = int(re.search(r"0036.*?max (\d+)", block).group(1))
+                return sw, sh, path, max_x, max_y, model, codename
             
     print("Touch device not found.")
     sys.exit(1)
 
 def record(filename):
-    sw, sh, path, mx, my = get_device_info()
-    print(f"Recording on {path}. Press Ctrl+C to stop.")
+    sw, sh, path, mx, my, model, codename = get_device_info()
+    print(f"Recording on {model} ({codename}). Press Ctrl+C to stop.")
     
     proc = subprocess.Popen(["adb", "shell", "getevent", "-l", path], stdout=subprocess.PIPE, text=True)
     events = []
@@ -63,6 +68,7 @@ def record(filename):
         proc.terminate()
 
 def replay(filename):
+    _, _, _, _, _, model, codename = get_device_info()
     with open(filename, 'r') as f:
         for ev in json.load(f):
             print(f"Doing: {ev['type']}")
