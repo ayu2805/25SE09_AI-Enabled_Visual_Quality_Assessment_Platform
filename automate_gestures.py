@@ -64,11 +64,13 @@ def record(filename):
                     events.append(ev)
     except KeyboardInterrupt:
         with open(filename, 'w') as f:
-            json.dump(events, f)
+            json.dump(events, f, indent=4, sort_keys=True)
         proc.terminate()
+        print(f"\nSaved to {filename}")
 
 def replay(filename):
     _, _, _, _, _, model, codename = get_device_info()
+    print(f"Replaying on {model} ({codename})...")
     with open(filename, 'r') as f:
         for ev in json.load(f):
             print(f"Doing: {ev['type']}")
