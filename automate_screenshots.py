@@ -29,7 +29,7 @@ options.new_command_timeout = 3600
 
 driver = webdriver.Remote('http://localhost:4723', options=options)
 
-previous_source_hash = None
+seen_hashes = set()
 
 try:
     WebDriverWait(driver, 60).until(lambda d: d.current_package == APP_PACKAGE)
@@ -45,13 +45,13 @@ try:
             current_source = driver.page_source
             current_hash = hashlib.md5(current_source.encode('utf-8')).hexdigest()
 
-            if current_hash != previous_source_hash:
+            if current_hash not in seen_hashes:
                 timestamp = time.strftime("%Y%m%d-%H%M%S")
                 filename = f"screenshot_{timestamp}.png"
                 filepath = os.path.join(SCREENSHOT_FOLDER, filename)
                 
                 driver.save_screenshot(filepath)
-                previous_source_hash = current_hash
+                seen_hashes.add(current_hash)
             
             time.sleep(1)
 
