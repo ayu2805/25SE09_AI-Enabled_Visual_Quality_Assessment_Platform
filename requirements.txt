@@ -1,4 +1,5 @@
-opencv-python
-numpy
-scikit-image
+Appium-Python-Client
 brisque
+numpy
+opencv-python
+scikit-image
