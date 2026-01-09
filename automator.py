@@ -119,8 +119,14 @@ def start_appium():
         print(f"Failed to start Appium: {e}")
         sys.exit(1)
 
+def get_app_version(package):
+    output = run_adb(f"shell dumpsys package {package}")
+    match = re.search(r"versionName=([^\s]+)", output)
+    return match.group(1) if match else "unknown"
+
 def monitor(package, activity, stop_event=None):
-    folder = 'screenshots'
+    version = get_app_version(package)
+    folder = os.path.join('screenshots', package, version)    
     if not os.path.exists(folder):
         os.makedirs(folder)
 
@@ -138,7 +144,7 @@ def monitor(package, activity, stop_event=None):
 
     try:
         WebDriverWait(driver, 60).until(lambda d: d.current_package == package)
-        print("Monitoring started.")
+        print(f"Monitoring started. Saving to {folder}")
 
         while True:
             if stop_event and stop_event.is_set():
