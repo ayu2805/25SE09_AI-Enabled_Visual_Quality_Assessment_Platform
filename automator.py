@@ -7,6 +7,7 @@ import argparse
 import os
 import hashlib
 import threading
+import atexit
 from textwrap import dedent
 from appium import webdriver
 from appium.options.android import UiAutomator2Options
@@ -91,7 +92,32 @@ def replay(filename):
                 run_adb(f"shell input tap {ev['x']} {ev['y']}")
             else:
                 run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
-            time.sleep(1.5)
+            time.sleep(2)
+
+def start_appium():
+    print("Starting Appium Server...")
+    try:
+        process = subprocess.Popen(
+            ['appium'], 
+            stdout=subprocess.DEVNULL, 
+            stderr=subprocess.DEVNULL, 
+            shell=True
+        )
+        
+        def kill_appium():
+            print("\nStopping Appium Server...")
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+        atexit.register(kill_appium)
+        time.sleep(5) 
+        print("Appium Server started.")
+    except Exception as e:
+        print(f"Failed to start Appium: {e}")
+        sys.exit(1)
 
 def monitor(package, activity, stop_event=None):
     folder = 'screenshots'
@@ -193,6 +219,9 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
     
+    if args.mode in ["monitor", "full_auto"]:
+        start_appium()
+
     if args.mode == "record":
         record(args.file)
     elif args.mode == "replay":
