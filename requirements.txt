@@ -1,5 +1,8 @@
 Appium-Python-Client
-brisque
-numpy
+easyocr
 opencv-python
+Pillow
 scikit-image
+selenium
+torch
+transformers

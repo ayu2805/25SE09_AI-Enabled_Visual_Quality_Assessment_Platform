@@ -44,12 +44,6 @@ $env:JAVA_HOME = "/path/to/your/java/jvm"
 Install the required libraries using pip:
 
 ```bash
-pip install Appium-Python-Client opencv-python numpy brisque scikit-image
-```
-
-or
-
-```bash
 pip install -r requirements.txt
 ```
 
