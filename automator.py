@@ -8,10 +8,11 @@ import os
 import hashlib
 import threading
 import atexit
+from pathlib import Path
 from textwrap import dedent
-from appium import webdriver
-from appium.options.android import UiAutomator2Options
-from selenium.webdriver.support.ui import WebDriverWait
+from collections import defaultdict
+
+# --- Automation & ADB Section ---
 
 def run_adb(command):
     result = subprocess.run(f"adb {command}", shell=True, capture_output=True, text=True)
@@ -125,6 +126,10 @@ def get_app_version(package):
     return match.group(1) if match else "unknown"
 
 def monitor(package, activity, stop_event=None):
+    from appium import webdriver
+    from appium.options.android import UiAutomator2Options
+    from selenium.webdriver.support.ui import WebDriverWait
+
     version = get_app_version(package)
     folder = os.path.join('screenshots', package, version)    
     if not os.path.exists(folder):
@@ -191,37 +196,215 @@ def full_auto(filename, package, activity):
     stop_event.set()
     monitor_thread.join()
 
-if __name__ == "__main__":
-    examples = dedent("""
-    examples:
-      python script.py record -f gestures.json
-      python script.py replay -f gestures.json
-      python script.py monitor com.example.app .MainActivity
-      python script.py full_auto com.example.app .MainActivity -f gestures.json
-    """)
 
-    parser = argparse.ArgumentParser(
-        description="Android Automation Tool: Record/Replay gestures and Monitor UI changes.",
-        epilog=examples,
-        formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+# --- AI & Visual Analysis Section ---
+
+class ChangeAnalyzer:
+    def __init__(self):
+        import cv2
+        import torch
+        from transformers import BlipProcessor, BlipForConditionalGeneration
+        import easyocr
+        
+        print("Loading AI Models (EasyOCR + BLIP)...")
+        self.cv2 = cv2
+        self.torch = torch
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        
+        # Initialize BLIP for Visual Captioning
+        self.processor = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-large", use_fast=True)
+        self.model = BlipForConditionalGeneration.from_pretrained("Salesforce/blip-image-captioning-large").to(self.device)
+        
+        # Initialize EasyOCR for Precision Text
+        self.reader = easyocr.Reader(['en'], gpu=(self.device == "cuda"))
+        print("Models Loaded.")
+
+    def prepare_images(self, p1, p2):
+        img1 = self.cv2.imread(str(p1))
+        img2 = self.cv2.imread(str(p2))
+        
+        if img1 is None or img2 is None:
+            return None, None
+
+        if img1.shape != img2.shape:
+            img2 = self.cv2.resize(img2, (img1.shape[1], img1.shape[0]))
+        
+        return img1, img2
+
+    def get_diff_regions(self, img1, img2, ignore_height):
+        from skimage.metrics import structural_similarity
+        
+        g1 = self.cv2.cvtColor(img1, self.cv2.COLOR_BGR2GRAY)
+        g2 = self.cv2.cvtColor(img2, self.cv2.COLOR_BGR2GRAY)
+
+        score, diff = structural_similarity(g1, g2, full=True)
+        diff = (diff * 255).astype("uint8")
+        
+        mask = self.cv2.threshold(diff, 0, 255, self.cv2.THRESH_BINARY_INV | self.cv2.THRESH_OTSU)[1]
+        
+        if ignore_height > 0:
+            mask[0:ignore_height, :] = 0
+            
+        kernel = self.cv2.getStructuringElement(self.cv2.MORPH_RECT, (5, 5))
+        mask = self.cv2.morphologyEx(mask, self.cv2.MORPH_CLOSE, kernel)
+        
+        cnts = self.cv2.findContours(mask, self.cv2.RETR_EXTERNAL, self.cv2.CHAIN_APPROX_SIMPLE)
+        return cnts[0] if len(cnts) == 2 else cnts[1], score
+
+    def extract_text(self, image, bbox):
+        x, y, w, h = bbox
+        roi = image[y:y+h, x:x+w]
+        
+        # Padding for better OCR
+        roi = self.cv2.copyMakeBorder(roi, 5, 5, 5, 5, self.cv2.BORDER_CONSTANT, value=[255, 255, 255])
+        
+        results = self.reader.readtext(roi, detail=0)
+        return " ".join(results).strip()
+
+    def describe_roi(self, image, bbox):
+        from PIL import Image
+        x, y, w, h = bbox
+        roi = image[y:y+h, x:x+w]
+        rgb = self.cv2.cvtColor(roi, self.cv2.COLOR_BGR2RGB)
+        inputs = self.processor(Image.fromarray(rgb), return_tensors="pt").to(self.device)
+        
+        with self.torch.no_grad():
+            out = self.model.generate(**inputs, max_new_tokens=30)
+        
+        return self.processor.decode(out[0], skip_special_tokens=True)
+
+def compare_versions(package, v1, v2, threshold_area=150, ignore_top=100):
+    base_dir = Path("screenshots") / package
+    dir1 = base_dir / v1
+    dir2 = base_dir / v2
     
-    subparsers = parser.add_subparsers(dest="mode", required=True, help="Available modes")
+    if not dir1.exists() or not dir2.exists():
+        print(f"Error: Missing screenshots for {v1} or {v2}")
+        return
 
-    p_record = subparsers.add_parser("record", help="Record touch events to a JSON file")
-    p_record.add_argument("-f", "--file", default="touch_events.json", help="Output file path")
+    imgs1 = sorted(list(dir1.glob("*.png")))
+    imgs2 = sorted(list(dir2.glob("*.png")))
+    
+    min_len = min(len(imgs1), len(imgs2))
+    imgs1 = imgs1[:min_len]
+    imgs2 = imgs2[:min_len]
 
-    p_replay = subparsers.add_parser("replay", help="Replay touch events from a JSON file")
-    p_replay.add_argument("-f", "--file", default="touch_events.json", help="Input file path")
+    print(f"Initializing Analysis for {min_len} pairs...")
+    analyzer = ChangeAnalyzer()
+    
+    output_dir = Path("results") / f"{package}_{v1}_vs_{v2}_{int(time.time())}"
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    p_monitor = subparsers.add_parser("monitor", help="Monitor app for UI changes and save screenshots")
-    p_monitor.add_argument("app_package", help="Target App Package Name")
-    p_monitor.add_argument("app_activity", help="Target App Activity Name")
+    findings = {
+        "text_changes": defaultdict(list),
+        "visual_changes": defaultdict(list),
+        "layout_shifts": defaultdict(list)
+    }
 
-    p_auto = subparsers.add_parser("full_auto", help="Run Monitor and Replay simultaneously")
-    p_auto.add_argument("app_package", help="Target App Package Name")
-    p_auto.add_argument("app_activity", help="Target App Activity Name")
-    p_auto.add_argument("-f", "--file", default="touch_events.json", help="Input file path for replay")
+    for idx, (p1, p2) in enumerate(zip(imgs1, imgs2), 1):
+        print(f"Comparing pair {idx}: {p1.name} vs {p2.name}...")
+        
+        im1, im2 = analyzer.prepare_images(p1, p2)
+        if im1 is None: continue
+        
+        contours, ssim = analyzer.get_diff_regions(im1, im2, ignore_top)
+        
+        if ssim > 0.995:
+            continue
+        
+        vis_img = im2.copy()
+        
+        for c in contours:
+            x, y, w, h = analyzer.cv2.boundingRect(c)
+            if w * h < threshold_area:
+                continue
+            
+            bbox = (x, y, w, h)
+            
+            text_v1 = analyzer.extract_text(im1, bbox)
+            text_v2 = analyzer.extract_text(im2, bbox)
+            
+            if text_v1 != text_v2:
+                change_desc = f"'{text_v1}' -> '{text_v2}'"
+                findings["text_changes"][change_desc].append(f"Screen {idx}")
+                color = (255, 0, 0) # Blue for Text
+                label = "Text Diff"
+            else:
+                desc_v1 = analyzer.describe_roi(im1, bbox)
+                desc_v2 = analyzer.describe_roi(im2, bbox)
+                
+                if desc_v1 == desc_v2:
+                    change_desc = f"Layout Shift: {desc_v2}"
+                    findings["layout_shifts"][change_desc].append(f"Screen {idx}")
+                    color = (0, 255, 255)
+                    label = "Layout"
+                else:
+                    change_desc = f"{desc_v1} -> {desc_v2}"
+                    findings["visual_changes"][change_desc].append(f"Screen {idx}")
+                    color = (0, 0, 255)
+                    label = "Visual"
+
+            analyzer.cv2.rectangle(vis_img, (x, y), (x+w, y+h), color, 2)
+            analyzer.cv2.putText(vis_img, label, (x, y-5), analyzer.cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+
+        vis_path = output_dir / f"diff_screen_{idx}.jpg"
+        analyzer.cv2.imwrite(str(vis_path), vis_img)
+
+    report_lines = []
+    report_lines.append(f"Compressed Comparison Report: {package}")
+    report_lines.append(f"Versions: {v1} vs {v2}")
+    report_lines.append(f"Total Screens Compared: {min_len}")
+    report_lines.append("=" * 50)
+    
+    if findings["text_changes"]:
+        report_lines.append("\n[Textual Changes]")
+        for desc, screens in findings["text_changes"].items():
+            scr_str = ", ".join(screens)
+            report_lines.append(f" - {desc} [Found in: {scr_str}]")
+
+    if findings["visual_changes"]:
+        report_lines.append("\n[Visual Content Changes]")
+        for desc, screens in findings["visual_changes"].items():
+            scr_str = ", ".join(screens)
+            report_lines.append(f" - {desc} [Found in: {scr_str}]")
+
+    if findings["layout_shifts"]:
+        report_lines.append("\n[Layout/Design Shifts]")
+        for desc, screens in findings["layout_shifts"].items():
+            scr_str = ", ".join(screens)
+            report_lines.append(f" - Element moved/resized ({desc}) [Found in: {scr_str}]")
+
+    final_report_path = output_dir / "final_compressed_report.txt"
+    with open(final_report_path, "w") as f:
+        f.write("\n".join(report_lines))
+
+    print(f"\nAnalysis Complete.")
+    print(f"Compressed Report Saved: {final_report_path}")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Android Automation & AI Visual Comparison")
+    subparsers = parser.add_subparsers(dest="mode", required=True)
+
+    p_record = subparsers.add_parser("record")
+    p_record.add_argument("-f", "--file", default="touch_events.json")
+
+    p_replay = subparsers.add_parser("replay")
+    p_replay.add_argument("-f", "--file", default="touch_events.json")
+
+    p_monitor = subparsers.add_parser("monitor")
+    p_monitor.add_argument("app_package")
+    p_monitor.add_argument("app_activity")
+
+    p_auto = subparsers.add_parser("full_auto")
+    p_auto.add_argument("app_package")
+    p_auto.add_argument("app_activity")
+    p_auto.add_argument("-f", "--file", default="touch_events.json")
+
+    p_compare = subparsers.add_parser("compare")
+    p_compare.add_argument("app_package")
+    p_compare.add_argument("version1")
+    p_compare.add_argument("version2")
+    p_compare.add_argument("--ignore-top", type=int, default=100)
 
     args = parser.parse_args()
     
@@ -236,3 +419,5 @@ if __name__ == "__main__":
         monitor(args.app_package, args.app_activity)
     elif args.mode == "full_auto":
         full_auto(args.file, args.app_package, args.app_activity)
+    elif args.mode == "compare":
+        compare_versions(args.app_package, args.version1, args.version2, ignore_top=args.ignore_top)
