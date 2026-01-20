@@ -1,133 +1,106 @@
-# 25SE09
+# 25SE09: AI-Enabled_Visual_Quality_Assessment_Platform
 
-This repository contains a suite of Python tools designed for Android automation and advanced image quality analysis/comparison.
+This repository contains a powerful Python script, `automator.py` is a powerful utility that combines low-level Android Debug Bridge (ADB) event recording/replay, Appium-based screen monitoring, and advanced AI models (BLIP and EasyOCR) for visual regression testing and change analysis between different versions of an Android application.
 
-## Table of Contents
+## Features
 
-1. [Prerequisites & Installation](#prerequisites--installation)
-2. [Tool 1: Android Automator](#tool-1-android-automator-automatorpy)
-3. [Tool 2: Pixel Analyse](#tool-2-pixel-analyse-pix-analyzepy)
----
+1.  **ADB Event Recording (`record`):** Capture raw touch and swipe events from an Android device and save them as a JSON script.
+2.  **ADB Event Replay (`replay`):** Execute the recorded JSON script to automate interactions.
+3.  **Appium Monitoring (`monitor`):** Continuously monitor an application, capturing screenshots whenever the screen content (based on page source hash) changes. Screenshots are organized by package and version.
+4.  **Full Automation (`full_auto`):** Run a recorded script while simultaneously monitoring and capturing screenshots, creating a complete test run artifact.
+5.  **AI Visual Comparison (`compare`):** Analyze two sets of captured screenshots (from two different app versions) using structural similarity, OCR, and visual captioning (BLIP) to automatically identify and report:
+    *   Textual changes (e.g., "Login" changed to "Sign In").
+    *   Visual content changes (e.g., an image or icon was updated).
+    *   Layout shifts (elements moved or resized).
 
-## Prerequisites & Installation
+## Prerequisites
 
-### Environment Setup
+1.  **Python 3.8+**
+2.  **ADB (Android Debug Bridge):** Must be installed and accessible in your system PATH.
+3.  **Appium Server:** Must be installed and runnable via the `appium` command.
+4.  **Android Device/Emulator:** Must be connected and recognized by ADB (`adb devices`).
 
-You **must** export the following environment variables for the automation tools to function correctly. The Android SDK path must contain the `adb` binary and `emulator`.
+## Installation
 
-**macOS / Linux:**
+### 1. Install Python Dependencies
 
-```bash
-export ANDROID_HOME="/path/to/your/android-sdk/" JAVA_HOME="/path/to/your/java/jvm"
-```
-
-or for **fish** shell do:
-```fish
-set -Ux ANDROID_HOME "/path/to/your/android-sdk/"
-set -Ux JAVA_HOME "/path/to/your/java/jvm"
-```
-**Windows (PowerShell):**
-
-```powershell
-$env:ANDROID_HOME = "/path/to/your/android-sdk/"
-$env:JAVA_HOME = "/path/to/your/java/jvm"
-```
-
-### System Requirements
-
-* **Python 3.8+**
-* **ADB (Android Debug Bridge) and Android SDK:** Must be installed and available in the system PATH (for `automator.py`).
-* **Appium Server:** Required for the monitoring features of `automator.py`.
-
-### Python Dependencies
-
-Install the required libraries using pip:
+The script relies on several heavy libraries, including PyTorch for the AI models.
 
 ```bash
 pip install -r requirements.txt
 ```
 
----
+*(Note: If you have a CUDA-enabled GPU, ensure you install the correct PyTorch version for GPU acceleration before running the script.)*
 
-## Tool 1: Android Automator (`automator.py`)
+### 2. Install Appium
 
-A hybrid automation tool that combines low-level ADB input recording with high-level Appium UI monitoring.
-
-### Features
-
-* **Record:** Captures raw touch events (taps and swipes) directly from `/dev/input/eventX`.
-* **Replay:** Reproduces recorded gestures using ADB shell commands.
-* **Monitor:** Uses Appium/Selenium to detect UI changes and automatically capture screenshots.
-* **Full Auto:** Runs playback and monitoring concurrently.
-
-### Usage
-
-**1. Record Gestures**
-Connect your Android device via ADB and run:
+Install Appium globally (requires Node.js):
 
 ```bash
-python automator.py record -f gestures.json
+npm install -g appium
 ```
 
-*Press `Ctrl+C` to stop recording and save the file.*
+## Usage
 
-**2. Replay Gestures**
-Replay the saved JSON sequence on the connected device:
+The script uses a command-line interface with subcommands for different modes of operation.
+
+### 1. Recording Touch Events
+
+This mode captures raw touch events and translates them into screen coordinates and durations, saving them to a JSON file.
 
 ```bash
-python automator.py replay -f gestures.json
+python automator.py record -f my_test_flow.json
 ```
 
-**3. Monitor UI Changes**
-Starts an Appium session to watch a specific app. Screenshots are saved to a `screenshots/` folder whenever the UI changes.
+> **Note:** After running, interact with your Android device. Press `Ctrl+C` in the terminal to stop recording and save the file.
+
+### 2. Replaying Touch Events
+
+Execute a previously recorded JSON script.
 
 ```bash
-python automator.py monitor com.example.app .MainActivity
+python automator.py replay -f my_test_flow.json
 ```
 
-*Note: Ensure Appium server is running on localhost:4723.*
+### 3. Monitoring and Screenshot Capture
 
-**4. Full Automation (Replay + Monitor)**
-Executes the gesture replay while simultaneously monitoring for UI updates.
+This mode starts the Appium server (if not running) and continuously monitors the specified application, saving unique screenshots.
 
 ```bash
-python automator.py full_auto com.example.app .MainActivity -f gestures.json
+python automator.py monitor com.example.myapp .MainActivity
 ```
 
----
+> **Output Location:** Screenshots are saved to `screenshots/<app_package>/<app_version>/`.
 
-## Tool 2: Pixel Analyse (`pix-analyse.py`)
+### 4. Full Automation (Replay + Monitor)
 
-A dual-purpose image analysis tool capable of No-Reference Image Quality Assessment (IQA) and Full-Reference Image Comparison.
-
-### Features
-
-* **Difference Analysis:** Compares two images to find structural differences (SSIM), color histogram correlation, and PSNR. Generates visual artifacts (heatmaps, bounding boxes).
-* **Quality Assessment:** Calculates Sharpness, SNR, Entropy, and BRISQUE scores to determine which of two images has higher quality.
-
-### Usage
-
-**1. Difference Analysis (Default)**
-Compares two images and saves visual difference maps to the `results/` folder.
+The most common use case: run a recorded flow while capturing all unique screens encountered. This requires Appium to be started automatically by the script.
 
 ```bash
-python pix-analyse.py image_a.jpg image_b.jpg --min-area 100
+python automator.py full_auto com.example.myapp .MainActivity -f my_test_flow.json
 ```
 
-* **Outputs:** `diff_heatmap.png`, `diff_thresh.png`, `diff_boxes.png`, `diff_mask.png`.
-* **Metrics:** Prints SSIM, PSNR, and Histogram Correlation to console.
+### 5. AI Visual Comparison
 
-**2. Quality Comparison**
-Analyzes both images and calculates a weighted "Image Quality Score" (IQS) to declare a winner.
+Once you have captured screenshots for two different versions of an app (e.g., `1.0.0` and `1.1.0`), you can compare them.
 
 ```bash
-python pix-analyse.py image_a.jpg image_b.jpg -cq
+python automator.py compare com.example.myapp 1.0.0 1.1.0 --ignore-top 100
 ```
 
-**Arguments**
+| Argument | Description |
+| :--- | :--- |
+| `app_package` | The package name (e.g., `com.example.myapp`). |
+| `version1` | The folder name for the first version (e.g., `1.0.0`). |
+| `version2` | The folder name for the second version (e.g., `1.1.0`). |
+| `--ignore-top` | (Optional) Number of pixels from the top to ignore (useful for status bars/notches). Default is 100. |
 
-* `first_image`: Path to the reference or first image.
-* `second_image`: Path to the comparison or second image.
-* `--min-area`: Minimum contour area (in pixels) to consider as a valid difference (Default: 100).
-* `--results-dir`: Directory to save output images (Default: `results`).
-* `--compare-quality`, `-cq`: Switch mode to Quality Assessment instead of Difference Analysis.
+> **Output Location:** The comparison results, including a compressed text report and visual diff images highlighting changes, are saved to a timestamped folder in the `results/` directory.
+
+## AI Model Details
+
+The `ChangeAnalyzer` class uses the following models for robust analysis:
+
+*   **Structural Similarity Index (SSIM):** Used to quickly identify regions of difference between two images.
+*   **EasyOCR:** Used to extract text from the difference regions to detect precise textual changes.
+*   **BLIP (Bootstrapping Language-Image Pre-training):** A large vision-language model used to generate descriptive captions for the difference regions, helping to identify visual changes (e.g., "a red button" changed to "a green icon").
