@@ -1,7 +1,9 @@
 Appium-Python-Client
 easyocr
+numpy
 opencv-python
 Pillow
+psycopg2
 python-dotenv
 scikit-image
 selenium
