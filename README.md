@@ -21,13 +21,23 @@ This repository contains a powerful Python script, `automator.py` is a powerful 
 4.  **Android Device/Emulator:** Must be connected and recognized by ADB (`adb devices`).
 5.  **Environment Setup:**
 
-    You **must** export the following environment variables for the automation tools to function correctly. The Android SDK path must contain the `adb` binary and `emulator`.
+    You **must** export the following environment variables for the automation tools to function correctly.
 
     **macOS / Linux:**
 
     ```bash
     export ANDROID_HOME="/path/to/your/android-sdk/" JAVA_HOME="/path/to/your/java/jvm"
     ```
+    > The Android SDK path must contain the `adb` binary and `emulator`.
+
+    ```bash
+    export DB_HOST="your_hostname" \
+           DB_NAME="your_database_name" \
+           DB_USER="your_username" \
+           DB_PASSWORD="your_password" \
+           DB_PORT="your_port_number"
+    ```
+    > `DB_HOST`, `DB_NAME` and `DB_PORT` are optional and defaults to `localhost`, `25SE09` and `5432`, respectively.
 
 ## Installation
 

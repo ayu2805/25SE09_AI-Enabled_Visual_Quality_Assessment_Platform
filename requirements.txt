@@ -2,6 +2,7 @@ Appium-Python-Client
 easyocr
 opencv-python
 Pillow
+python-dotenv
 scikit-image
 selenium
 torch

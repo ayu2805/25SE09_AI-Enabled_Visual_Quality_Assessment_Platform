@@ -8,11 +8,74 @@ import os
 import hashlib
 import threading
 import atexit
-from pathlib import Path
-from textwrap import dedent
+import io
+import psycopg2
+import numpy as np
+from psycopg2.extras import Json
 from collections import defaultdict
+from datetime import datetime
+from dotenv import load_dotenv
 
-# --- Automation & ADB Section ---
+def get_db(dbname=None):
+    return psycopg2.connect(
+        host=os.environ.get("DB_HOST", "localhost"),
+        database=dbname or os.environ.get("DB_NAME", "25SE09"),
+        user=os.environ.get("DB_USER"),
+        password=os.environ.get("DB_PASS"),
+        port=os.environ.get("DB_PORT", "5432")
+    )
+
+def init_db():
+    target_db = os.environ.get("DB_NAME", "25SE09")
+    
+    try:
+        conn = get_db(dbname=target_db)
+        conn.close()
+    except psycopg2.OperationalError:
+        print(f"Database '{target_db}' does not exist. Creating...")
+        conn = get_db(dbname="postgres")
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute(f"CREATE DATABASE \"{target_db}\"")
+        cur.close()
+        conn.close()
+        print(f"Database '{target_db}' created successfully.")
+
+    conn = get_db(target_db)
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS touch_events (
+            id SERIAL PRIMARY KEY,
+            name TEXT,
+            events JSONB,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS screenshots (
+            id SERIAL PRIMARY KEY,
+            package TEXT,
+            version TEXT,
+            image_hash TEXT,
+            image_data BYTEA,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS comparison_reports (
+            id SERIAL PRIMARY KEY,
+            package TEXT,
+            v1 TEXT,
+            v2 TEXT,
+            report_text TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS comparison_artifacts (
+            id SERIAL PRIMARY KEY,
+            report_id INTEGER REFERENCES comparison_reports(id),
+            image_name TEXT,
+            image_data BYTEA
+        );
+    """)
+    conn.commit()
+    cur.close()
+    conn.close()
 
 def run_adb(command):
     result = subprocess.run(f"adb {command}", shell=True, capture_output=True, text=True)
@@ -46,7 +109,7 @@ def get_device_info():
             
     sys.exit(1)
 
-def record(filename):
+def record(name):
     sw, sh, path, mx, my, model, codename = get_device_info()
     print(f"Recording on {model} ({codename}). Press Ctrl+C to stop.")
     
@@ -74,26 +137,38 @@ def record(filename):
                     print(ev)
                     events.append(ev)
     except KeyboardInterrupt:
-        with open(filename, 'w') as f:
-            json.dump(events, f, indent=4, sort_keys=True)
         proc.terminate()
-        print(f"\nSaved to {filename}")
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute("INSERT INTO touch_events (name, events) VALUES (%s, %s)", (name, Json(events)))
+        conn.commit()
+        cur.close()
+        conn.close()
+        print(f"\nSaved events to DB under name: {name}")
 
-def replay(filename):
+def replay(name):
     _, _, _, _, _, model, codename = get_device_info()
     print(f"Replaying on {model} ({codename})...")
-    if not os.path.exists(filename):
-        print(f"File {filename} not found.")
+    
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT events FROM touch_events WHERE name = %s ORDER BY created_at DESC LIMIT 1", (name,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    if not row:
+        print(f"No recording found for {name}")
         return
 
-    with open(filename, 'r') as f:
-        for ev in json.load(f):
-            print(f"Doing: {ev['type']}")
-            if ev['type'] == 'tap':
-                run_adb(f"shell input tap {ev['x']} {ev['y']}")
-            else:
-                run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
-            time.sleep(2)
+    events = row[0]
+    for ev in events:
+        print(f"Doing: {ev['type']}")
+        if ev['type'] == 'tap':
+            run_adb(f"shell input tap {ev['x']} {ev['y']}")
+        else:
+            run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
+        time.sleep(2)
 
 def start_appium():
     print("Starting Appium Server...")
@@ -131,10 +206,6 @@ def monitor(package, activity, stop_event=None):
     from selenium.webdriver.support.ui import WebDriverWait
 
     version = get_app_version(package)
-    folder = os.path.join('screenshots', package, version)    
-    if not os.path.exists(folder):
-        os.makedirs(folder)
-
     options = UiAutomator2Options()
     options.platform_name = 'Android'
     options.automation_name = 'UiAutomator2'
@@ -146,10 +217,11 @@ def monitor(package, activity, stop_event=None):
 
     driver = webdriver.Remote('http://localhost:4723', options=options)
     seen_hashes = set()
+    conn = get_db()
 
     try:
         WebDriverWait(driver, 60).until(lambda d: d.current_package == package)
-        print(f"Monitoring started. Saving to {folder}")
+        print(f"Monitoring started for {package} v{version}")
 
         while True:
             if stop_event and stop_event.is_set():
@@ -161,17 +233,20 @@ def monitor(package, activity, stop_event=None):
                     time.sleep(1)
                     continue
 
-                current_source = driver.page_source
-                current_hash = hashlib.md5(current_source.encode('utf-8')).hexdigest()
+                png_data = driver.get_screenshot_as_png()
+                current_hash = hashlib.md5(png_data).hexdigest()
 
                 if current_hash not in seen_hashes:
-                    timestamp = time.strftime("%Y%m%d-%H%M%S")
-                    filename = f"screenshot_{timestamp}.png"
-                    filepath = os.path.join(folder, filename)
+                    cur = conn.cursor()
+                    cur.execute(
+                        "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
+                        (package, version, current_hash, psycopg2.Binary(png_data))
+                    )
+                    conn.commit()
+                    cur.close()
                     
-                    driver.save_screenshot(filepath)
                     seen_hashes.add(current_hash)
-                    print(f"Captured {filename}")
+                    print(f"Captured screen {current_hash}")
                 
                 time.sleep(1)
 
@@ -182,6 +257,7 @@ def monitor(package, activity, stop_event=None):
         pass
     finally:
         driver.quit()
+        conn.close()
 
 def full_auto(filename, package, activity):
     stop_event = threading.Event()
@@ -196,9 +272,6 @@ def full_auto(filename, package, activity):
     stop_event.set()
     monitor_thread.join()
 
-
-# --- AI & Visual Analysis Section ---
-
 class ChangeAnalyzer:
     def __init__(self):
         import cv2
@@ -206,29 +279,25 @@ class ChangeAnalyzer:
         from transformers import BlipProcessor, BlipForConditionalGeneration
         import easyocr
         
-        print("Loading AI Models (EasyOCR + BLIP)...")
+        print("Loading AI Models...")
         self.cv2 = cv2
         self.torch = torch
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         
-        # Initialize BLIP for Visual Captioning
         self.processor = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-large", use_fast=True)
         self.model = BlipForConditionalGeneration.from_pretrained("Salesforce/blip-image-captioning-large").to(self.device)
-        
-        # Initialize EasyOCR for Precision Text
         self.reader = easyocr.Reader(['en'], gpu=(self.device == "cuda"))
         print("Models Loaded.")
 
-    def prepare_images(self, p1, p2):
-        img1 = self.cv2.imread(str(p1))
-        img2 = self.cv2.imread(str(p2))
-        
+    def decode_image(self, img_bytes):
+        nparr = np.frombuffer(img_bytes, np.uint8)
+        return self.cv2.imdecode(nparr, self.cv2.IMREAD_COLOR)
+
+    def prepare_images(self, img1, img2):
         if img1 is None or img2 is None:
             return None, None
-
         if img1.shape != img2.shape:
             img2 = self.cv2.resize(img2, (img1.shape[1], img1.shape[0]))
-        
         return img1, img2
 
     def get_diff_regions(self, img1, img2, ignore_height):
@@ -254,10 +323,7 @@ class ChangeAnalyzer:
     def extract_text(self, image, bbox):
         x, y, w, h = bbox
         roi = image[y:y+h, x:x+w]
-        
-        # Padding for better OCR
         roi = self.cv2.copyMakeBorder(roi, 5, 5, 5, 5, self.cv2.BORDER_CONSTANT, value=[255, 255, 255])
-        
         results = self.reader.readtext(roi, detail=0)
         return " ".join(results).strip()
 
@@ -267,44 +333,46 @@ class ChangeAnalyzer:
         roi = image[y:y+h, x:x+w]
         rgb = self.cv2.cvtColor(roi, self.cv2.COLOR_BGR2RGB)
         inputs = self.processor(Image.fromarray(rgb), return_tensors="pt").to(self.device)
-        
         with self.torch.no_grad():
             out = self.model.generate(**inputs, max_new_tokens=30)
-        
         return self.processor.decode(out[0], skip_special_tokens=True)
 
 def compare_versions(package, v1, v2, threshold_area=150, ignore_top=100):
-    base_dir = Path("screenshots") / package
-    dir1 = base_dir / v1
-    dir2 = base_dir / v2
+    conn = get_db()
+    cur = conn.cursor()
     
-    if not dir1.exists() or not dir2.exists():
+    cur.execute("SELECT image_data FROM screenshots WHERE package=%s AND version=%s ORDER BY created_at", (package, v1))
+    v1_rows = cur.fetchall()
+    
+    cur.execute("SELECT image_data FROM screenshots WHERE package=%s AND version=%s ORDER BY created_at", (package, v2))
+    v2_rows = cur.fetchall()
+    
+    if not v1_rows or not v2_rows:
         print(f"Error: Missing screenshots for {v1} or {v2}")
+        conn.close()
         return
 
-    imgs1 = sorted(list(dir1.glob("*.png")))
-    imgs2 = sorted(list(dir2.glob("*.png")))
-    
-    min_len = min(len(imgs1), len(imgs2))
-    imgs1 = imgs1[:min_len]
-    imgs2 = imgs2[:min_len]
-
+    min_len = min(len(v1_rows), len(v2_rows))
     print(f"Initializing Analysis for {min_len} pairs...")
+    
     analyzer = ChangeAnalyzer()
     
-    output_dir = Path("results") / f"{package}_{v1}_vs_{v2}_{int(time.time())}"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     findings = {
         "text_changes": defaultdict(list),
         "visual_changes": defaultdict(list),
         "layout_shifts": defaultdict(list)
     }
 
-    for idx, (p1, p2) in enumerate(zip(imgs1, imgs2), 1):
-        print(f"Comparing pair {idx}: {p1.name} vs {p2.name}...")
+    report_id = None
+    diff_artifacts = []
+
+    for idx in range(min_len):
+        print(f"Comparing pair {idx+1}...")
         
-        im1, im2 = analyzer.prepare_images(p1, p2)
+        im1 = analyzer.decode_image(v1_rows[idx][0])
+        im2 = analyzer.decode_image(v2_rows[idx][0])
+        
+        im1, im2 = analyzer.prepare_images(im1, im2)
         if im1 is None: continue
         
         contours, ssim = analyzer.get_diff_regions(im1, im2, ignore_top)
@@ -320,38 +388,37 @@ def compare_versions(package, v1, v2, threshold_area=150, ignore_top=100):
                 continue
             
             bbox = (x, y, w, h)
-            
             text_v1 = analyzer.extract_text(im1, bbox)
             text_v2 = analyzer.extract_text(im2, bbox)
             
             if text_v1 != text_v2:
                 change_desc = f"'{text_v1}' -> '{text_v2}'"
-                findings["text_changes"][change_desc].append(f"Screen {idx}")
-                color = (255, 0, 0) # Blue for Text
+                findings["text_changes"][change_desc].append(f"Screen {idx+1}")
+                color = (255, 0, 0)
                 label = "Text Diff"
             else:
                 desc_v1 = analyzer.describe_roi(im1, bbox)
                 desc_v2 = analyzer.describe_roi(im2, bbox)
-                
                 if desc_v1 == desc_v2:
                     change_desc = f"Layout Shift: {desc_v2}"
-                    findings["layout_shifts"][change_desc].append(f"Screen {idx}")
+                    findings["layout_shifts"][change_desc].append(f"Screen {idx+1}")
                     color = (0, 255, 255)
                     label = "Layout"
                 else:
                     change_desc = f"{desc_v1} -> {desc_v2}"
-                    findings["visual_changes"][change_desc].append(f"Screen {idx}")
+                    findings["visual_changes"][change_desc].append(f"Screen {idx+1}")
                     color = (0, 0, 255)
                     label = "Visual"
 
             analyzer.cv2.rectangle(vis_img, (x, y), (x+w, y+h), color, 2)
             analyzer.cv2.putText(vis_img, label, (x, y-5), analyzer.cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
 
-        vis_path = output_dir / f"diff_screen_{idx}.jpg"
-        analyzer.cv2.imwrite(str(vis_path), vis_img)
+        result, enc_img = analyzer.cv2.imencode('.jpg', vis_img)
+        if result:
+            diff_artifacts.append((f"diff_screen_{idx+1}.jpg", enc_img.tobytes()))
 
     report_lines = []
-    report_lines.append(f"Compressed Comparison Report: {package}")
+    report_lines.append(f"Comparison Report: {package}")
     report_lines.append(f"Versions: {v1} vs {v2}")
     report_lines.append(f"Total Screens Compared: {min_len}")
     report_lines.append("=" * 50)
@@ -359,37 +426,49 @@ def compare_versions(package, v1, v2, threshold_area=150, ignore_top=100):
     if findings["text_changes"]:
         report_lines.append("\n[Textual Changes]")
         for desc, screens in findings["text_changes"].items():
-            scr_str = ", ".join(screens)
-            report_lines.append(f" - {desc} [Found in: {scr_str}]")
+            report_lines.append(f" - {desc} [Found in: {', '.join(screens)}]")
 
     if findings["visual_changes"]:
         report_lines.append("\n[Visual Content Changes]")
         for desc, screens in findings["visual_changes"].items():
-            scr_str = ", ".join(screens)
-            report_lines.append(f" - {desc} [Found in: {scr_str}]")
+            report_lines.append(f" - {desc} [Found in: {', '.join(screens)}]")
 
     if findings["layout_shifts"]:
         report_lines.append("\n[Layout/Design Shifts]")
         for desc, screens in findings["layout_shifts"].items():
-            scr_str = ", ".join(screens)
-            report_lines.append(f" - Element moved/resized ({desc}) [Found in: {scr_str}]")
+            report_lines.append(f" - Element moved/resized ({desc}) [Found in: {', '.join(screens)}]")
 
-    final_report_path = output_dir / "final_compressed_report.txt"
-    with open(final_report_path, "w") as f:
-        f.write("\n".join(report_lines))
+    final_report = "\n".join(report_lines)
+    
+    cur.execute(
+        "INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id",
+        (package, v1, v2, final_report)
+    )
+    report_id = cur.fetchone()[0]
+    
+    for name, data in diff_artifacts:
+        cur.execute(
+            "INSERT INTO comparison_artifacts (report_id, image_name, image_data) VALUES (%s, %s, %s)",
+            (report_id, name, psycopg2.Binary(data))
+        )
+    
+    conn.commit()
+    cur.close()
+    conn.close()
 
-    print(f"\nAnalysis Complete.")
-    print(f"Compressed Report Saved: {final_report_path}")
+    print(f"\nAnalysis Complete. Saved report ID {report_id} and {len(diff_artifacts)} diff images to DB.")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Android Automation & AI Visual Comparison")
+    init_db()
+    
+    parser = argparse.ArgumentParser(description="Android Automation & AI Visual Comparison (PostgreSQL)")
     subparsers = parser.add_subparsers(dest="mode", required=True)
 
     p_record = subparsers.add_parser("record")
-    p_record.add_argument("-f", "--file", default="touch_events.json")
+    p_record.add_argument("-n", "--name", default="default_test")
 
     p_replay = subparsers.add_parser("replay")
-    p_replay.add_argument("-f", "--file", default="touch_events.json")
+    p_replay.add_argument("-n", "--name", default="default_test")
 
     p_monitor = subparsers.add_parser("monitor")
     p_monitor.add_argument("app_package")
@@ -398,7 +477,7 @@ if __name__ == "__main__":
     p_auto = subparsers.add_parser("full_auto")
     p_auto.add_argument("app_package")
     p_auto.add_argument("app_activity")
-    p_auto.add_argument("-f", "--file", default="touch_events.json")
+    p_auto.add_argument("-n", "--name", default="default_test")
 
     p_compare = subparsers.add_parser("compare")
     p_compare.add_argument("app_package")
@@ -412,12 +491,12 @@ if __name__ == "__main__":
         start_appium()
 
     if args.mode == "record":
-        record(args.file)
+        record(args.name)
     elif args.mode == "replay":
-        replay(args.file)
+        replay(args.name)
     elif args.mode == "monitor":
         monitor(args.app_package, args.app_activity)
     elif args.mode == "full_auto":
-        full_auto(args.file, args.app_package, args.app_activity)
+        full_auto(args.name, args.app_package, args.app_activity)
     elif args.mode == "compare":
         compare_versions(args.app_package, args.version1, args.version2, ignore_top=args.ignore_top)
