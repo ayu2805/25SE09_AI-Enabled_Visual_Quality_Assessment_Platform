@@ -19,6 +19,15 @@ This repository contains a powerful Python script, `automator.py` is a powerful 
 2.  **ADB (Android Debug Bridge):** Must be installed and accessible in your system PATH.
 3.  **Appium Server:** Must be installed and runnable via the `appium` command.
 4.  **Android Device/Emulator:** Must be connected and recognized by ADB (`adb devices`).
+5.  **Environment Setup:**
+
+    You **must** export the following environment variables for the automation tools to function correctly. The Android SDK path must contain the `adb` binary and `emulator`.
+
+    **macOS / Linux:**
+
+    ```bash
+    export ANDROID_HOME="/path/to/your/android-sdk/" JAVA_HOME="/path/to/your/java/jvm"
+    ```
 
 ## Installation
 
