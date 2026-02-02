@@ -1,6 +1,6 @@
 # 25SE09: AI-Enabled_Visual_Quality_Assessment_Platform
 
-This repository contains a powerful Python script, `automator.py` is a powerful utility that combines low-level Android Debug Bridge (ADB) event recording/replay, Appium-based screen monitoring, and advanced AI models (BLIP and EasyOCR) for visual regression testing and change analysis between different versions of an Android application.
+This repository contains a powerful Python script, `automator.py` is a powerful utility that combines low-level Android Debug Bridge (ADB) event recording/replay, Appium-based screen monitoring, and advanced AI models (BLIP and EasyOCR) for visual regression testing and change analysis between different versions of an Android application with an user friendly graphical user interface made with React.
 
 ## Features
 
@@ -13,6 +13,8 @@ This repository contains a powerful Python script, `automator.py` is a powerful 
     *   Visual content changes (e.g., an image or icon was updated).
     *   Layout shifts (elements moved or resized).
 
+6. All of it in a user friendly graphical user interface made with React.
+
 ## Prerequisites
 
 1.  **Python 3.8+**
@@ -21,13 +23,23 @@ This repository contains a powerful Python script, `automator.py` is a powerful 
 4.  **Android Device/Emulator:** Must be connected and recognized by ADB (`adb devices`).
 5.  **Environment Setup:**
 
-    You **must** export the following environment variables for the automation tools to function correctly. The Android SDK path must contain the `adb` binary and `emulator`.
+    You **must** export the following environment variables for the automation tools to function correctly.
 
     **macOS / Linux:**
 
     ```bash
     export ANDROID_HOME="/path/to/your/android-sdk/" JAVA_HOME="/path/to/your/java/jvm"
     ```
+    > The Android SDK path must contain the `adb` binary and `emulator`.
+
+    ```bash
+    export DB_HOST="your_hostname" \
+           DB_NAME="your_database_name" \
+           DB_USER="your_username" \
+           DB_PASSWORD="your_password" \
+           DB_PORT="your_port_number"
+    ```
+    > `DB_HOST`, `DB_NAME` and `DB_PORT` are optional and defaults to `localhost`, `25SE09` and `5432`, respectively.
 
 ## Installation
 
@@ -51,60 +63,22 @@ npm install -g appium
 
 ## Usage
 
-The script uses a command-line interface with subcommands for different modes of operation.
+### 1. Starting the Backend
 
-### 1. Recording Touch Events
-
-This mode captures raw touch events and translates them into screen coordinates and durations, saving them to a JSON file.
-
+The main automation script no longer requires subcommands for the initial launch. Run the backend server first:
 ```bash
-python automator.py record -f my_test_flow.json
+python automator.py
 ```
 
-> **Note:** After running, interact with your Android device. Press `Ctrl+C` in the terminal to stop recording and save the file.
+### 2. Starting the Dashboard
 
-### 2. Replaying Touch Events
-
-Execute a previously recorded JSON script.
-
+In a separate terminal, navigate to the dashboard directory to install dependencies and start the web interface:
 ```bash
-python automator.py replay -f my_test_flow.json
+cd dashboard
+npm install
+npm install tailwindcss @tailwindcss/vite
+npm run dev
 ```
-
-### 3. Monitoring and Screenshot Capture
-
-This mode starts the Appium server (if not running) and continuously monitors the specified application, saving unique screenshots.
-
-```bash
-python automator.py monitor com.example.myapp .MainActivity
-```
-
-> **Output Location:** Screenshots are saved to `screenshots/<app_package>/<app_version>/`.
-
-### 4. Full Automation (Replay + Monitor)
-
-The most common use case: run a recorded flow while capturing all unique screens encountered. This requires Appium to be started automatically by the script.
-
-```bash
-python automator.py full_auto com.example.myapp .MainActivity -f my_test_flow.json
-```
-
-### 5. AI Visual Comparison
-
-Once you have captured screenshots for two different versions of an app (e.g., `1.0.0` and `1.1.0`), you can compare them.
-
-```bash
-python automator.py compare com.example.myapp 1.0.0 1.1.0 --ignore-top 100
-```
-
-| Argument | Description |
-| :--- | :--- |
-| `app_package` | The package name (e.g., `com.example.myapp`). |
-| `version1` | The folder name for the first version (e.g., `1.0.0`). |
-| `version2` | The folder name for the second version (e.g., `1.1.0`). |
-| `--ignore-top` | (Optional) Number of pixels from the top to ignore (useful for status bars/notches). Default is 100. |
-
-> **Output Location:** The comparison results, including a compressed text report and visual diff images highlighting changes, are saved to a timestamped folder in the `results/` directory.
 
 ## AI Model Details
 
