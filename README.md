@@ -74,7 +74,6 @@ python automator.py
 
 In a separate terminal, navigate to the dashboard directory to install dependencies and start the web interface:
 ```bash
-cd dashboard
 npm install
 npm install tailwindcss @tailwindcss/vite
 npm run dev
