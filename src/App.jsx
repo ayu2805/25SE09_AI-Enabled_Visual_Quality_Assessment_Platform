@@ -8,7 +8,7 @@ function App() {
   return (
     <div className="flex h-screen bg-gray-900 text-gray-100 font-mono">
       <div className="w-64 bg-gray-800 p-4 border-r border-gray-700">
-        <h1 className="text-xl font-bold mb-8 text-blue-400">AutoDroid</h1>
+        <h1 className="text-xl font-bold mb-8 text-blue-400">25SE09</h1>
         <nav className="space-y-2">
           {['record', 'monitor', 'compare', 'reports'].map((tab) => (
             <button
@@ -67,7 +67,7 @@ function RecordPane({ setStatus }) {
   };
 
   const handleReplay = async () => {
-    const nameToUse = testName || 'default_test';
+    const nameToUse = testName || 'default_test'; 
     setLoading(true);
     try {
       await api.startReplay(nameToUse);

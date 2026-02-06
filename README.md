@@ -63,16 +63,8 @@ npm install -g appium
 
 ## Usage
 
-### 1. Starting the Backend
+### Starting the Dashboard & Backend
 
-The main automation script no longer requires subcommands for the initial launch. Run the backend server first:
-```bash
-python automator.py
-```
-
-### 2. Starting the Dashboard
-
-In a separate terminal, navigate to the dashboard directory to install dependencies and start the web interface:
 ```bash
 npm install
 npm run dev
