@@ -6,6 +6,7 @@ import hashlib
 import logging
 import threading
 import psycopg2
+import psycopg2.errors
 import numpy as np
 from contextlib import contextmanager
 from fastapi import FastAPI, BackgroundTasks, HTTPException
