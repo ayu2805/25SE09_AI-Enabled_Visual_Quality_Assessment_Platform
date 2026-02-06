@@ -462,6 +462,38 @@ def get_artifact(artifact_id: int):
 
     return Response(content=row[0], media_type="image/jpeg")
 
+@app.get("/screenshots")
+def get_screenshots():
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id, package, version, image_hash, created_at FROM screenshots ORDER BY created_at DESC"
+        )
+        rows = cur.fetchall()
+        cur.close()
+    return [
+        {
+            "id": r[0],
+            "package": r[1],
+            "version": r[2],
+            "image_hash": r[3],
+            "date": r[4],
+        }
+        for r in rows
+    ]
+
+
+@app.get("/screenshots/{screenshot_id}")
+def get_screenshot_image(screenshot_id: int):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT image_data FROM screenshots WHERE id=%s", (screenshot_id,))
+        row = cur.fetchone()
+        cur.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return Response(content=bytes(row[0]), media_type="image/png")
+
 if __name__ == "__main__":
     import uvicorn
 

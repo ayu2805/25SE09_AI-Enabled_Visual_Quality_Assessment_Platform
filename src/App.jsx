@@ -10,7 +10,8 @@ function App() {
       <div className="w-64 bg-gray-800 p-4 border-r border-gray-700">
         <h1 className="text-xl font-bold mb-8 text-blue-400">25SE09</h1>
         <nav className="space-y-2">
-          {['record', 'monitor', 'compare', 'reports'].map((tab) => (
+          {/* Add 'screenshots' to the tabs array */}
+          {['record', 'monitor', 'compare', 'reports', 'screenshots'].map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -32,6 +33,7 @@ function App() {
         {activeTab === 'monitor' && <MonitorPane setStatus={setStatus} />}
         {activeTab === 'compare' && <ComparePane setStatus={setStatus} />}
         {activeTab === 'reports' && <ReportsPane setStatus={setStatus} />}
+        {activeTab === 'screenshots' && <ScreenshotsPane setStatus={setStatus} />}
       </div>
     </div>
   );
@@ -345,6 +347,135 @@ function ReportsPane({ setStatus }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ScreenshotsPane({ setStatus }) {
+  const [screenshots, setScreenshots] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState({ pkg: '', version: '' });
+  const [selectedImg, setSelectedImg] = useState(null);
+
+  useEffect(() => {
+    api.getScreenshots()
+      .then(setScreenshots)
+      .catch((err) => setStatus(`Error loading screenshots: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, [setStatus]);
+
+  const filtered = screenshots.filter((s) => {
+    const matchPkg = !filter.pkg || s.package.toLowerCase().includes(filter.pkg.toLowerCase());
+    const matchVer = !filter.version || s.version.toLowerCase().includes(filter.version.toLowerCase());
+    return matchPkg && matchVer;
+  });
+
+  // Group screenshots by package + version
+  const grouped = filtered.reduce((acc, s) => {
+    const key = `${s.package} — v${s.version}`;
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(s);
+    return acc;
+  }, {});
+
+  return (
+    <div className="h-full flex flex-col gap-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-2xl font-bold">Screenshots</h2>
+        <span className="text-sm text-gray-400">
+          {filtered.length} screenshot{filtered.length !== 1 ? 's' : ''}
+        </span>
+      </div>
+
+      {/* Filters */}
+      <div className="flex gap-4">
+        <input
+          placeholder="Filter by package..."
+          value={filter.pkg}
+          onChange={(e) => setFilter({ ...filter, pkg: e.target.value })}
+          className="flex-1 bg-gray-700 border border-gray-600 rounded px-3 py-2"
+        />
+        <input
+          placeholder="Filter by version..."
+          value={filter.version}
+          onChange={(e) => setFilter({ ...filter, version: e.target.value })}
+          className="w-48 bg-gray-700 border border-gray-600 rounded px-3 py-2"
+        />
+      </div>
+
+      {/* Screenshot Grid */}
+      <div className="flex-1 overflow-auto">
+        {loading ? (
+          <div className="text-gray-500 text-center py-8">Loading...</div>
+        ) : Object.keys(grouped).length === 0 ? (
+          <div className="text-gray-500 text-center py-8">No screenshots found</div>
+        ) : (
+          Object.entries(grouped).map(([group, items]) => (
+            <div key={group} className="mb-8">
+              <h3 className="text-lg font-semibold text-blue-300 mb-3 border-b border-gray-700 pb-2">
+                {group}
+              </h3>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                {items.map((s) => (
+                  <div
+                    key={s.id}
+                    onClick={() => setSelectedImg(s)}
+                    className="cursor-pointer bg-gray-800 rounded-lg border border-gray-700 hover:border-blue-500 overflow-hidden transition-colors"
+                  >
+                    <img
+                      src={api.getScreenshotUrl(s.id)}
+                      alt={`${s.package} v${s.version}`}
+                      className="w-full h-48 object-contain bg-black"
+                      loading="lazy"
+                    />
+                    <div className="p-2">
+                      <div className="text-xs text-gray-400 truncate">{s.image_hash}</div>
+                      <div className="text-xs text-gray-500">
+                        {new Date(s.date).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Lightbox Modal */}
+      {selectedImg && (
+        <div
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
+          onClick={() => setSelectedImg(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] bg-gray-900 rounded-lg overflow-hidden border border-gray-700"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-4 bg-gray-800">
+              <div>
+                <span className="font-bold text-blue-300">{selectedImg.package}</span>
+                <span className="text-gray-400 ml-2">v{selectedImg.version}</span>
+              </div>
+              <button
+                onClick={() => setSelectedImg(null)}
+                className="text-gray-400 hover:text-white text-xl px-2"
+              >
+                ✕
+              </button>
+            </div>
+            <img
+              src={api.getScreenshotUrl(selectedImg.id)}
+              alt={`${selectedImg.package} v${selectedImg.version}`}
+              className="max-h-[75vh] w-auto mx-auto"
+            />
+            <div className="p-3 bg-gray-800 text-sm text-gray-400 flex justify-between">
+              <span>Hash: {selectedImg.image_hash}</span>
+              <span>{new Date(selectedImg.date).toLocaleString()}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

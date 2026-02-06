@@ -2,10 +2,7 @@ const API_URL = "http://localhost:8000";
 
 async function request(url, options = {}) {
   const res = await fetch(url, options);
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed (${res.status})`);
-  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
@@ -50,4 +47,10 @@ export const api = {
     request(`${API_URL}/reports/${id}`),
 
   getArtifactUrl: (id) => `${API_URL}/artifacts/${id}`,
+
+  // New screenshot endpoints
+  getScreenshots: () =>
+    request(`${API_URL}/screenshots`),
+
+  getScreenshotUrl: (id) => `${API_URL}/screenshots/${id}`,
 };
