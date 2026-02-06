@@ -1,57 +1,50 @@
 const API_URL = "http://localhost:8000";
 
+async function request(url, options = {}) {
+  const res = await fetch(url, options);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
 export const api = {
-  startRecord: async (name) => {
-    const res = await fetch(`${API_URL}/record/start`, {
+  startRecord: (name) =>
+    request(`${API_URL}/record/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
-    });
-    return res.json();
-  },
+    }),
 
-  stopRecord: async () => {
-    const res = await fetch(`${API_URL}/record/stop`, { method: "POST" });
-    return res.json();
-  },
+  stopRecord: () =>
+    request(`${API_URL}/record/stop`, { method: "POST" }),
 
-  startReplay: async (name) => {
-    const res = await fetch(`${API_URL}/replay/${name}`, { method: "POST" });
-    return res.json();
-  },
+  startReplay: (name) =>
+    request(`${API_URL}/replay/${name}`, { method: "POST" }),
 
-  startMonitor: async (package_name, activity) => {
-    const res = await fetch(`${API_URL}/monitor/start`, {
+  startMonitor: (packageName, activity) =>
+    request(`${API_URL}/monitor/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ package: package_name, activity }),
-    });
-    return res.json();
-  },
+      body: JSON.stringify({ package: packageName, activity }),
+    }),
 
-  stopMonitor: async () => {
-    const res = await fetch(`${API_URL}/monitor/stop`, { method: "POST" });
-    return res.json();
-  },
+  stopMonitor: () =>
+    request(`${API_URL}/monitor/stop`, { method: "POST" }),
 
-  startCompare: async (pkg, v1, v2) => {
-    const res = await fetch(`${API_URL}/compare`, {
+  startCompare: (pkg, v1, v2) =>
+    request(`${API_URL}/compare`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ package: pkg, v1, v2 }),
-    });
-    return res.json();
-  },
+    }),
 
-  getReports: async () => {
-    const res = await fetch(`${API_URL}/reports`);
-    return res.json();
-  },
+  getReports: () =>
+    request(`${API_URL}/reports`),
 
-  getReportDetail: async (id) => {
-    const res = await fetch(`${API_URL}/reports/${id}`);
-    return res.json();
-  },
-  
-  getArtifactUrl: (id) => `${API_URL}/artifacts/${id}`
+  getReportDetail: (id) =>
+    request(`${API_URL}/reports/${id}`),
+
+  getArtifactUrl: (id) => `${API_URL}/artifacts/${id}`,
 };
