@@ -1,5 +1,6 @@
 Appium-Python-Client
 easyocr
+fastapi
 numpy
 opencv-python
 Pillow
@@ -9,3 +10,4 @@ scikit-image
 selenium
 torch
 transformers
+uvicorn

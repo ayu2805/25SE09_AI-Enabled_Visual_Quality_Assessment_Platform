@@ -1,22 +1,33 @@
 import subprocess
 import re
 import time
-import sys
 import os
 import hashlib
+import logging
 import threading
-import atexit
 import psycopg2
 import numpy as np
-import io
+from contextlib import contextmanager
 from fastapi import FastAPI, BackgroundTasks, HTTPException
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from psycopg2.extras import Json
 from collections import defaultdict
-from datetime import datetime
-from typing import Optional
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# --- Constants ---
+APPIUM_URL = "http://localhost:4723"
+BLIP_MODEL_NAME = "Salesforce/blip-image-captioning-large"
+TAP_THRESHOLD_PX = 30
+APPIUM_CMD_TIMEOUT = 3600
+MONITOR_POLL_INTERVAL = 1
+REPLAY_STEP_DELAY = 1.5
+SSIM_SKIP_THRESHOLD = 0.995
+MIN_CONTOUR_AREA = 150
+DIFF_BORDER_PAD = 5
 
 app = FastAPI()
 
@@ -37,8 +48,17 @@ DB_CONFIG = {
     "port": os.environ.get("DB_PORT", "5432")
 }
 
-def get_db():
-    return psycopg2.connect(**DB_CONFIG)
+def get_db(**overrides):
+    config = {**DB_CONFIG, **overrides}
+    return psycopg2.connect(**config)
+
+@contextmanager
+def db_connection(**overrides):
+    conn = get_db(**overrides)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 def run_adb(command):
     result = subprocess.run(f"adb {command}", shell=True, capture_output=True, text=True)
@@ -73,11 +93,11 @@ def get_device_info():
 def recording_task(name, stop_event):
     info = get_device_info()
     if not info:
-        print("Device not found")
+        logger.warning("Device not found")
         return
 
     sw, sh, path, mx, my, model, codename = info
-    print(f"Recording started: {name}")
+    logger.info("Recording started: %s", name)
     
     proc = subprocess.Popen(["adb", "shell", "getevent", "-l", path], stdout=subprocess.PIPE, text=True)
     events = []
@@ -99,7 +119,7 @@ def recording_task(name, stop_event):
                     x1, y1 = int((sx/mx)*sw), int((sy/my)*sh)
                     x2, y2 = int((cx/mx)*sw), int((cy/my)*sh)
                     
-                    if abs(x1-x2) < 30 and abs(y1-y2) < 30:
+                    if abs(x1-x2) < TAP_THRESHOLD_PX and abs(y1-y2) < TAP_THRESHOLD_PX:
                         ev = {"type": "tap", "x": x1, "y": y1}
                     else:
                         ev = {"type": "swipe", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "dur": duration}
@@ -107,21 +127,19 @@ def recording_task(name, stop_event):
                     events.append(ev)
     finally:
         proc.terminate()
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("INSERT INTO touch_events (name, events) VALUES (%s, %s)", (name, Json(events)))
-        conn.commit()
-        cur.close()
-        conn.close()
-        print(f"Recording saved: {name}")
+        with db_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("INSERT INTO touch_events (name, events) VALUES (%s, %s)", (name, Json(events)))
+            conn.commit()
+            cur.close()
+        logger.info("Recording saved: %s", name)
 
 def replay_task(name):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT events FROM touch_events WHERE name = %s ORDER BY created_at DESC LIMIT 1", (name,))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT events FROM touch_events WHERE name = %s ORDER BY created_at DESC LIMIT 1", (name,))
+        row = cur.fetchone()
+        cur.close()
 
     if not row:
         return
@@ -132,7 +150,7 @@ def replay_task(name):
             run_adb(f"shell input tap {ev['x']} {ev['y']}")
         else:
             run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
-        time.sleep(1.5)
+        time.sleep(REPLAY_STEP_DELAY)
 
 def monitor_task(package, activity, stop_event):
     from appium import webdriver
@@ -144,8 +162,8 @@ def monitor_task(package, activity, stop_event):
         output = run_adb(f"shell dumpsys package {package}")
         match = re.search(r"versionName=([^\s]+)", output)
         if match: version = match.group(1)
-    except:
-        pass
+    except (subprocess.SubprocessError, ValueError) as e:
+        logger.warning("Could not determine app version: %s", e)
 
     options = UiAutomator2Options()
     options.platform_name = 'Android'
@@ -154,44 +172,44 @@ def monitor_task(package, activity, stop_event):
     options.app_package = package
     options.app_activity = activity
     options.no_reset = True
-    options.new_command_timeout = 3600
+    options.new_command_timeout = APPIUM_CMD_TIMEOUT
 
+    driver = None
     try:
-        driver = webdriver.Remote('http://localhost:4723', options=options)
+        driver = webdriver.Remote(APPIUM_URL, options=options)
         seen_hashes = set()
-        conn = get_db()
-        
+
         WebDriverWait(driver, 60).until(lambda d: d.current_package == package)
-        
-        while not stop_event.is_set():
-            try:
-                if driver.current_package != package:
-                    time.sleep(1)
-                    continue
 
-                png_data = driver.get_screenshot_as_png()
-                current_hash = hashlib.md5(png_data).hexdigest()
+        with db_connection() as conn:
+            while not stop_event.is_set():
+                try:
+                    if driver.current_package != package:
+                        time.sleep(MONITOR_POLL_INTERVAL)
+                        continue
 
-                if current_hash not in seen_hashes:
-                    cur = conn.cursor()
-                    cur.execute(
-                        "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
-                        (package, version, current_hash, psycopg2.Binary(png_data))
-                    )
-                    conn.commit()
-                    cur.close()
-                    seen_hashes.add(current_hash)
-                
-                time.sleep(1)
-            except:
-                break
+                    png_data = driver.get_screenshot_as_png()
+                    current_hash = hashlib.md5(png_data).hexdigest()
+
+                    if current_hash not in seen_hashes:
+                        cur = conn.cursor()
+                        cur.execute(
+                            "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
+                            (package, version, current_hash, psycopg2.Binary(png_data))
+                        )
+                        conn.commit()
+                        cur.close()
+                        seen_hashes.add(current_hash)
+
+                    time.sleep(MONITOR_POLL_INTERVAL)
+                except Exception as e:
+                    logger.error("Monitor loop error: %s", e)
+                    break
     except Exception as e:
-        print(f"Monitor failed: {e}")
+        logger.error("Monitor failed: %s", e)
     finally:
-        if 'driver' in locals():
+        if driver is not None:
             driver.quit()
-        if 'conn' in locals():
-            conn.close()
 
 class ChangeAnalyzer:
     def __init__(self):
@@ -203,8 +221,8 @@ class ChangeAnalyzer:
         self.cv2 = cv2
         self.torch = torch
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.processor = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-large", use_fast=True)
-        self.model = BlipForConditionalGeneration.from_pretrained("Salesforce/blip-image-captioning-large").to(self.device)
+        self.processor = BlipProcessor.from_pretrained(BLIP_MODEL_NAME, use_fast=True)
+        self.model = BlipForConditionalGeneration.from_pretrained(BLIP_MODEL_NAME).to(self.device)
         self.reader = easyocr.Reader(['en'], gpu=(self.device == "cuda"))
 
     def decode_image(self, img_bytes):
@@ -233,7 +251,7 @@ class ChangeAnalyzer:
     def extract_text(self, image, bbox):
         x, y, w, h = bbox
         roi = image[y:y+h, x:x+w]
-        roi = self.cv2.copyMakeBorder(roi, 5, 5, 5, 5, self.cv2.BORDER_CONSTANT, value=[255, 255, 255])
+        roi = self.cv2.copyMakeBorder(roi, DIFF_BORDER_PAD, DIFF_BORDER_PAD, DIFF_BORDER_PAD, DIFF_BORDER_PAD, self.cv2.BORDER_CONSTANT, value=[255, 255, 255])
         results = self.reader.readtext(roi, detail=0)
         return " ".join(results).strip()
 
@@ -248,86 +266,84 @@ class ChangeAnalyzer:
         return self.processor.decode(out[0], skip_special_tokens=True)
 
 def compare_task(package, v1, v2, ignore_top):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT image_data FROM screenshots WHERE package=%s AND version=%s ORDER BY created_at", (package, v1))
-    v1_rows = cur.fetchall()
-    cur.execute("SELECT image_data FROM screenshots WHERE package=%s AND version=%s ORDER BY created_at", (package, v2))
-    v2_rows = cur.fetchall()
-    
-    if not v1_rows or not v2_rows:
-        conn.close()
-        return
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT image_data FROM screenshots WHERE package=%s AND version=%s ORDER BY created_at", (package, v1))
+        v1_rows = cur.fetchall()
+        cur.execute("SELECT image_data FROM screenshots WHERE package=%s AND version=%s ORDER BY created_at", (package, v2))
+        v2_rows = cur.fetchall()
 
-    analyzer = ChangeAnalyzer()
-    findings = {
-        "text_changes": defaultdict(list),
-        "visual_changes": defaultdict(list),
-        "layout_shifts": defaultdict(list)
-    }
-    diff_artifacts = []
-    
-    min_len = min(len(v1_rows), len(v2_rows))
-    
-    for idx in range(min_len):
-        im1 = analyzer.decode_image(v1_rows[idx][0])
-        im2 = analyzer.decode_image(v2_rows[idx][0])
-        im1, im2 = analyzer.prepare_images(im1, im2)
-        if im1 is None: continue
-        
-        contours, ssim = analyzer.get_diff_regions(im1, im2, ignore_top)
-        if ssim > 0.995: continue
-        
-        vis_img = im2.copy()
-        
-        for c in contours:
-            x, y, w, h = analyzer.cv2.boundingRect(c)
-            if w * h < 150: continue
-            bbox = (x, y, w, h)
-            
-            text_v1 = analyzer.extract_text(im1, bbox)
-            text_v2 = analyzer.extract_text(im2, bbox)
-            
-            if text_v1 != text_v2:
-                desc = f"'{text_v1}' -> '{text_v2}'"
-                findings["text_changes"][desc].append(f"Screen {idx+1}")
-                color, label = (255, 0, 0), "Text Diff"
-            else:
-                d1 = analyzer.describe_roi(im1, bbox)
-                d2 = analyzer.describe_roi(im2, bbox)
-                if d1 == d2:
-                    desc = f"Layout Shift: {d2}"
-                    findings["layout_shifts"][desc].append(f"Screen {idx+1}")
-                    color, label = (0, 255, 255), "Layout"
+        if not v1_rows or not v2_rows:
+            return
+
+        analyzer = ChangeAnalyzer()
+        findings = {
+            "text_changes": defaultdict(list),
+            "visual_changes": defaultdict(list),
+            "layout_shifts": defaultdict(list)
+        }
+        diff_artifacts = []
+
+        min_len = min(len(v1_rows), len(v2_rows))
+
+        for idx in range(min_len):
+            im1 = analyzer.decode_image(v1_rows[idx][0])
+            im2 = analyzer.decode_image(v2_rows[idx][0])
+            im1, im2 = analyzer.prepare_images(im1, im2)
+            if im1 is None: continue
+
+            contours, ssim = analyzer.get_diff_regions(im1, im2, ignore_top)
+            if ssim > SSIM_SKIP_THRESHOLD: continue
+
+            vis_img = im2.copy()
+
+            for c in contours:
+                x, y, w, h = analyzer.cv2.boundingRect(c)
+                if w * h < MIN_CONTOUR_AREA: continue
+                bbox = (x, y, w, h)
+
+                text_v1 = analyzer.extract_text(im1, bbox)
+                text_v2 = analyzer.extract_text(im2, bbox)
+
+                if text_v1 != text_v2:
+                    desc = f"'{text_v1}' -> '{text_v2}'"
+                    findings["text_changes"][desc].append(f"Screen {idx+1}")
+                    color, label = (255, 0, 0), "Text Diff"
                 else:
-                    desc = f"{d1} -> {d2}"
-                    findings["visual_changes"][desc].append(f"Screen {idx+1}")
-                    color, label = (0, 0, 255), "Visual"
+                    d1 = analyzer.describe_roi(im1, bbox)
+                    d2 = analyzer.describe_roi(im2, bbox)
+                    if d1 == d2:
+                        desc = f"Layout Shift: {d2}"
+                        findings["layout_shifts"][desc].append(f"Screen {idx+1}")
+                        color, label = (0, 255, 255), "Layout"
+                    else:
+                        desc = f"{d1} -> {d2}"
+                        findings["visual_changes"][desc].append(f"Screen {idx+1}")
+                        color, label = (0, 0, 255), "Visual"
 
-            analyzer.cv2.rectangle(vis_img, (x, y), (x+w, y+h), color, 2)
-            analyzer.cv2.putText(vis_img, label, (x, y-5), analyzer.cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+                analyzer.cv2.rectangle(vis_img, (x, y), (x+w, y+h), color, 2)
+                analyzer.cv2.putText(vis_img, label, (x, y-5), analyzer.cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
 
-        res, enc = analyzer.cv2.imencode('.jpg', vis_img)
-        if res:
-            diff_artifacts.append((f"diff_screen_{idx+1}.jpg", enc.tobytes()))
+            res, enc = analyzer.cv2.imencode('.jpg', vis_img)
+            if res:
+                diff_artifacts.append((f"diff_screen_{idx+1}.jpg", enc.tobytes()))
 
-    report_lines = [f"Comparison: {package} ({v1} vs {v2})", "="*50]
-    for k, v in findings.items():
-        if v:
-            report_lines.append(f"\n[{k.replace('_', ' ').title()}]")
-            for desc, screens in v.items():
-                report_lines.append(f" - {desc} [Screens: {', '.join(screens)}]")
+        report_lines = [f"Comparison: {package} ({v1} vs {v2})", "="*50]
+        for k, v in findings.items():
+            if v:
+                report_lines.append(f"\n[{k.replace('_', ' ').title()}]")
+                for desc, screens in v.items():
+                    report_lines.append(f" - {desc} [Screens: {', '.join(screens)}]")
 
-    final_report = "\n".join(report_lines)
-    cur.execute("INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id", (package, v1, v2, final_report))
-    rid = cur.fetchone()[0]
-    
-    for name, data in diff_artifacts:
-        cur.execute("INSERT INTO comparison_artifacts (report_id, image_name, image_data) VALUES (%s, %s, %s)", (rid, name, psycopg2.Binary(data)))
-    
-    conn.commit()
-    cur.close()
-    conn.close()
+        final_report = "\n".join(report_lines)
+        cur.execute("INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id", (package, v1, v2, final_report))
+        rid = cur.fetchone()[0]
+
+        for name, data in diff_artifacts:
+            cur.execute("INSERT INTO comparison_artifacts (report_id, image_name, image_data) VALUES (%s, %s, %s)", (rid, name, psycopg2.Binary(data)))
+
+        conn.commit()
+        cur.close()
 
 class RecordRequest(BaseModel):
     name: str
@@ -392,93 +408,90 @@ def start_comparison(req: CompareRequest, background_tasks: BackgroundTasks):
 
 @app.get("/reports")
 def get_reports():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT id, package, v1, v2, created_at FROM comparison_reports ORDER BY created_at DESC")
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT id, package, v1, v2, created_at FROM comparison_reports ORDER BY created_at DESC")
+        rows = cur.fetchall()
+        cur.close()
     return [{"id": r[0], "package": r[1], "v1": r[2], "v2": r[3], "date": r[4]} for r in rows]
 
 @app.get("/reports/{report_id}")
 def get_report_detail(report_id: int):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT report_text FROM comparison_reports WHERE id = %s", (report_id,))
-    row = cur.fetchone()
-    
-    if not row:
-        raise HTTPException(status_code=404, detail="Report not found")
-        
-    cur.execute("SELECT id, image_name FROM comparison_artifacts WHERE report_id = %s", (report_id,))
-    artifacts = [{"id": r[0], "name": r[1], "url": f"/artifacts/{r[0]}"} for r in cur.fetchall()]
-    
-    cur.close()
-    conn.close()
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT report_text FROM comparison_reports WHERE id = %s", (report_id,))
+        row = cur.fetchone()
+
+        if not row:
+            raise HTTPException(status_code=404, detail="Report not found")
+
+        cur.execute("SELECT id, image_name FROM comparison_artifacts WHERE report_id = %s", (report_id,))
+        artifacts = [{"id": r[0], "name": r[1], "url": f"/artifacts/{r[0]}"} for r in cur.fetchall()]
+
+        cur.close()
     return {"report": row[0], "artifacts": artifacts}
 
 @app.get("/artifacts/{artifact_id}")
 def get_artifact(artifact_id: int):
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT image_data FROM comparison_artifacts WHERE id = %s", (artifact_id,))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT image_data FROM comparison_artifacts WHERE id = %s", (artifact_id,))
+        row = cur.fetchone()
+        cur.close()
+
     if not row:
         raise HTTPException(status_code=404, detail="Image not found")
-        
+
     return Response(content=row[0], media_type="image/jpeg")
 
 if __name__ == "__main__":
     import uvicorn
-    
-    try:
-        conn = get_db(dbname="postgres")
-        conn.autocommit = True
-        cur = conn.cursor()
-        cur.execute(f"CREATE DATABASE \"{DB_CONFIG['dbname']}\"")
-        cur.close()
-        conn.close()
-    except:
-        pass
 
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS touch_events (
-            id SERIAL PRIMARY KEY,
-            name TEXT,
-            events JSONB,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS screenshots (
-            id SERIAL PRIMARY KEY,
-            package TEXT,
-            version TEXT,
-            image_hash TEXT,
-            image_data BYTEA,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS comparison_reports (
-            id SERIAL PRIMARY KEY,
-            package TEXT,
-            v1 TEXT,
-            v2 TEXT,
-            report_text TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE TABLE IF NOT EXISTS comparison_artifacts (
-            id SERIAL PRIMARY KEY,
-            report_id INTEGER REFERENCES comparison_reports(id),
-            image_name TEXT,
-            image_data BYTEA
-        );
-    """)
-    conn.commit()
-    conn.close()
-    
+    try:
+        with db_connection(dbname="postgres") as conn:
+            conn.autocommit = True
+            cur = conn.cursor()
+            cur.execute(f"CREATE DATABASE \"{DB_CONFIG['dbname']}\"")
+            cur.close()
+    except psycopg2.errors.DuplicateDatabase:
+        logger.info("Database already exists")
+    except psycopg2.Error as e:
+        logger.warning("Database creation skipped: %s", e)
+
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS touch_events (
+                id SERIAL PRIMARY KEY,
+                name TEXT,
+                events JSONB,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS screenshots (
+                id SERIAL PRIMARY KEY,
+                package TEXT,
+                version TEXT,
+                image_hash TEXT,
+                image_data BYTEA,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS comparison_reports (
+                id SERIAL PRIMARY KEY,
+                package TEXT,
+                v1 TEXT,
+                v2 TEXT,
+                report_text TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS comparison_artifacts (
+                id SERIAL PRIMARY KEY,
+                report_id INTEGER REFERENCES comparison_reports(id),
+                image_name TEXT,
+                image_data BYTEA
+            );
+        """)
+        conn.commit()
+
     appium_proc = subprocess.Popen(['appium'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=True)
     try:
         uvicorn.run(app, host="0.0.0.0", port=8000)

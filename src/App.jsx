@@ -31,7 +31,7 @@ function App() {
         {activeTab === 'record' && <RecordPane setStatus={setStatus} />}
         {activeTab === 'monitor' && <MonitorPane setStatus={setStatus} />}
         {activeTab === 'compare' && <ComparePane setStatus={setStatus} />}
-        {activeTab === 'reports' && <ReportsPane />}
+        {activeTab === 'reports' && <ReportsPane setStatus={setStatus} />}
       </div>
     </div>
   );
@@ -39,22 +39,50 @@ function App() {
 
 function RecordPane({ setStatus }) {
   const [testName, setTestName] = useState('');
-  
+  const [loading, setLoading] = useState(false);
+
   const handleStart = async () => {
-    if (!testName) return alert('Enter test name');
-    setStatus(`Recording ${testName}...`);
-    await api.startRecord(testName);
+    if (!testName) {
+      setStatus('Enter a test name first');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.startRecord(testName);
+      setStatus(`Recording ${testName}...`);
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleStop = async () => {
-    await api.stopRecord();
-    setStatus('Recording saved.');
+    setLoading(true);
+    try {
+      await api.stopRecord();
+      setStatus('Recording saved.');
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleReplay = async () => {
-    if (!testName) return alert('Enter test name');
-    setStatus(`Replaying ${testName}...`);
-    await api.startReplay(testName);
+    if (!testName) {
+      setStatus('Enter a test name first');
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.startReplay(testName);
+      setStatus(`Replaying ${testName}...`);
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -71,15 +99,15 @@ function RecordPane({ setStatus }) {
           />
         </div>
         <div className="flex gap-4">
-          <button onClick={handleStart} className="flex-1 bg-green-600 hover:bg-green-500 py-2 rounded">
-            Record
+          <button onClick={handleStart} disabled={loading} className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 py-2 rounded">
+            {loading ? '...' : 'Record'}
           </button>
-          <button onClick={handleStop} className="flex-1 bg-red-600 hover:bg-red-500 py-2 rounded">
+          <button onClick={handleStop} disabled={loading} className="flex-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 py-2 rounded">
             Stop
           </button>
         </div>
-        <button onClick={handleReplay} className="w-full bg-blue-600 hover:bg-blue-500 py-2 rounded">
-          Replay Text
+        <button onClick={handleReplay} disabled={loading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 py-2 rounded">
+          {loading ? '...' : 'Replay'}
         </button>
       </div>
     </div>
@@ -89,15 +117,26 @@ function RecordPane({ setStatus }) {
 function MonitorPane({ setStatus }) {
   const [pkg, setPkg] = useState('');
   const [act, setAct] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const toggleMonitor = async (start) => {
-    if (start) {
-      if (!pkg || !act) return alert('Fill fields');
-      setStatus(`Monitoring ${pkg}...`);
-      await api.startMonitor(pkg, act);
-    } else {
-      await api.stopMonitor();
-      setStatus('Monitoring stopped.');
+    if (start && (!pkg || !act)) {
+      setStatus('Fill in both package and activity fields');
+      return;
+    }
+    setLoading(true);
+    try {
+      if (start) {
+        await api.startMonitor(pkg, act);
+        setStatus(`Monitoring ${pkg}...`);
+      } else {
+        await api.stopMonitor();
+        setStatus('Monitoring stopped.');
+      }
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -116,8 +155,12 @@ function MonitorPane({ setStatus }) {
           placeholder="Activity (.MainActivity)"
         />
         <div className="flex gap-4">
-          <button onClick={() => toggleMonitor(true)} className="flex-1 bg-green-600 py-2 rounded">Start</button>
-          <button onClick={() => toggleMonitor(false)} className="flex-1 bg-red-600 py-2 rounded">Stop</button>
+          <button onClick={() => toggleMonitor(true)} disabled={loading} className="flex-1 bg-green-600 disabled:opacity-50 py-2 rounded">
+            {loading ? '...' : 'Start'}
+          </button>
+          <button onClick={() => toggleMonitor(false)} disabled={loading} className="flex-1 bg-red-600 disabled:opacity-50 py-2 rounded">
+            Stop
+          </button>
         </div>
       </div>
     </div>
@@ -126,10 +169,18 @@ function MonitorPane({ setStatus }) {
 
 function ComparePane({ setStatus }) {
   const [form, setForm] = useState({ pkg: '', v1: '', v2: '' });
+  const [loading, setLoading] = useState(false);
 
   const runCompare = async () => {
-    setStatus('Comparison queued...');
-    await api.startCompare(form.pkg, form.v1, form.v2);
+    setLoading(true);
+    try {
+      await api.startCompare(form.pkg, form.v1, form.v2);
+      setStatus('Comparison queued...');
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -153,25 +204,33 @@ function ComparePane({ setStatus }) {
             onChange={(e) => setForm({...form, v2: e.target.value})}
           />
         </div>
-        <button onClick={runCompare} className="w-full bg-purple-600 hover:bg-purple-500 py-2 rounded">
-          Run Analysis
+        <button onClick={runCompare} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-2 rounded">
+          {loading ? 'Analyzing...' : 'Run Analysis'}
         </button>
       </div>
     </div>
   );
 }
 
-function ReportsPane() {
+function ReportsPane({ setStatus }) {
   const [reports, setReports] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.getReports().then(setReports);
-  }, []);
+    api.getReports()
+      .then(setReports)
+      .catch((err) => setStatus(`Error loading reports: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, [setStatus]);
 
   const loadDetail = async (id) => {
-    const detail = await api.getReportDetail(id);
-    setSelected(detail);
+    try {
+      const detail = await api.getReportDetail(id);
+      setSelected(detail);
+    } catch (err) {
+      setStatus(`Error loading report: ${err.message}`);
+    }
   };
 
   return (
@@ -179,17 +238,23 @@ function ReportsPane() {
       <div className="w-1/3 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
         <div className="p-4 bg-gray-700 font-bold">History</div>
         <div className="flex-1 overflow-auto p-2 space-y-2">
-          {reports.map(r => (
-            <div 
-              key={r.id} 
-              onClick={() => loadDetail(r.id)}
-              className="p-3 bg-gray-700/50 hover:bg-gray-600 cursor-pointer rounded border border-gray-600"
-            >
-              <div className="font-bold text-blue-300">{r.package}</div>
-              <div className="text-sm">{r.v1} vs {r.v2}</div>
-              <div className="text-xs text-gray-500">{new Date(r.date).toLocaleString()}</div>
-            </div>
-          ))}
+          {loading ? (
+            <div className="p-3 text-gray-500 text-center">Loading...</div>
+          ) : reports.length === 0 ? (
+            <div className="p-3 text-gray-500 text-center">No reports yet</div>
+          ) : (
+            reports.map(r => (
+              <div 
+                key={r.id} 
+                onClick={() => loadDetail(r.id)}
+                className="p-3 bg-gray-700/50 hover:bg-gray-600 cursor-pointer rounded border border-gray-600"
+              >
+                <div className="font-bold text-blue-300">{r.package}</div>
+                <div className="text-sm">{r.v1} vs {r.v2}</div>
+                <div className="text-xs text-gray-500">{new Date(r.date).toLocaleString()}</div>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
