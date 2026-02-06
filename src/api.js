@@ -23,6 +23,9 @@ export const api = {
   startReplay: (name) =>
     request(`${API_URL}/replay/${name}`, { method: "POST" }),
 
+  getRecordings: () =>
+    request(`${API_URL}/recordings`),
+
   startMonitor: (packageName, activity) =>
     request(`${API_URL}/monitor/start`, {
       method: "POST",

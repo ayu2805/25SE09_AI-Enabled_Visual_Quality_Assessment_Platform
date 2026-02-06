@@ -378,6 +378,23 @@ def stop_record():
     del ACTIVE_SESSIONS["recording"]
     return {"status": "stopped"}
 
+@app.get("/recordings")
+def get_recordings():
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT id, name, events, created_at FROM touch_events ORDER BY created_at DESC")
+        rows = cur.fetchall()
+        cur.close()
+    return [
+        {
+            "id": r[0],
+            "name": r[1],
+            "event_count": len(r[2]) if r[2] else 0,
+            "date": r[3]
+        }
+        for r in rows
+    ]
+
 @app.post("/replay/{name}")
 def start_replay(name: str, background_tasks: BackgroundTasks):
     background_tasks.add_task(replay_task, name)

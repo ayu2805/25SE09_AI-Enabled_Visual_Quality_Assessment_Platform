@@ -38,15 +38,34 @@ function App() {
 }
 
 function RecordPane({ setStatus }) {
-  const [testName, setTestName] = useState('default_test');
+  const [testName, setTestName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [recordings, setRecordings] = useState([]);
+  const [recordingsLoading, setRecordingsLoading] = useState(true);
+
+  const getEffectiveName = () => testName.trim() || 'default_test';
+
+  const fetchRecordings = async () => {
+    try {
+      const data = await api.getRecordings();
+      setRecordings(data);
+    } catch (err) {
+      setStatus(`Error loading recordings: ${err.message}`);
+    } finally {
+      setRecordingsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRecordings();
+  }, []);
 
   const handleStart = async () => {
-    const nameToUse = testName || 'default_test';
+    const name = getEffectiveName();
     setLoading(true);
     try {
-      await api.startRecord(nameToUse);
-      setStatus(`Recording ${nameToUse}...`);
+      await api.startRecord(name);
+      setStatus(`Recording ${name}...`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {
@@ -59,6 +78,7 @@ function RecordPane({ setStatus }) {
     try {
       await api.stopRecord();
       setStatus('Recording saved.');
+      fetchRecordings();
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {
@@ -66,8 +86,8 @@ function RecordPane({ setStatus }) {
     }
   };
 
-  const handleReplay = async () => {
-    const nameToUse = testName || 'default_test'; 
+  const handleReplay = async (name) => {
+    const nameToUse = name || getEffectiveName();
     setLoading(true);
     try {
       await api.startReplay(nameToUse);
@@ -80,29 +100,78 @@ function RecordPane({ setStatus }) {
   };
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-2xl font-bold">Record & Replay</h2>
-      <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
-        <div>
-          <label className="block text-sm mb-2">Test Name</label>
-          <input 
-            value={testName}
-            onChange={(e) => setTestName(e.target.value)}
-            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 outline-none focus:border-blue-500"
-            placeholder="e.g. login_flow_v1"
-          />
-        </div>
-        <div className="flex gap-4">
-          <button onClick={handleStart} disabled={loading} className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 py-2 rounded">
-            {loading ? '...' : 'Record'}
+    <div className="h-full flex gap-6">
+      {/* Left side: Controls */}
+      <div className="w-1/3 space-y-6">
+        <h2 className="text-2xl font-bold">Record & Replay</h2>
+        <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
+          <div>
+            <label className="block text-sm mb-2">
+              Test Name <span className="text-gray-500">(defaults to &quot;default_test&quot;)</span>
+            </label>
+            <input
+              value={testName}
+              onChange={(e) => setTestName(e.target.value)}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 outline-none focus:border-blue-500"
+              placeholder="default_test"
+            />
+          </div>
+          <div className="flex gap-4">
+            <button onClick={handleStart} disabled={loading} className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 py-2 rounded">
+              {loading ? '...' : 'Record'}
+            </button>
+            <button onClick={handleStop} disabled={loading} className="flex-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 py-2 rounded">
+              Stop
+            </button>
+          </div>
+          <button onClick={() => handleReplay()} disabled={loading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 py-2 rounded">
+            {loading ? '...' : 'Replay'}
           </button>
-          <button onClick={handleStop} disabled={loading} className="flex-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 py-2 rounded">
-            Stop
+        </div>
+      </div>
+
+      {/* Right side: Saved Recordings panel */}
+      <div className="flex-1 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
+        <div className="p-4 bg-gray-700 font-bold flex items-center justify-between">
+          <span>Saved Recordings</span>
+          <button
+            onClick={fetchRecordings}
+            className="text-xs bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded"
+          >
+            Refresh
           </button>
         </div>
-        <button onClick={handleReplay} disabled={loading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 py-2 rounded">
-          {loading ? '...' : 'Replay'}
-        </button>
+        <div className="flex-1 overflow-auto p-2 space-y-2">
+          {recordingsLoading ? (
+            <div className="p-3 text-gray-500 text-center">Loading...</div>
+          ) : recordings.length === 0 ? (
+            <div className="p-3 text-gray-500 text-center">No recordings yet</div>
+          ) : (
+            recordings.map((r) => (
+              <div
+                key={r.id}
+                className="p-3 bg-gray-700/50 hover:bg-gray-600 rounded border border-gray-600 flex items-center justify-between"
+              >
+                <div>
+                  <div className="font-bold text-blue-300">{r.name}</div>
+                  <div className="text-sm text-gray-400">
+                    {r.event_count} event{r.event_count !== 1 ? 's' : ''}
+                  </div>
+                  <div className="text-xs text-gray-500">
+                    {new Date(r.date).toLocaleString()}
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleReplay(r.name)}
+                  disabled={loading}
+                  className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm px-4 py-1.5 rounded"
+                >
+                  Replay
+                </button>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
