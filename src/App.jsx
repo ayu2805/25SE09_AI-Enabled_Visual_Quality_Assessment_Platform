@@ -38,18 +38,15 @@ function App() {
 }
 
 function RecordPane({ setStatus }) {
-  const [testName, setTestName] = useState('');
+  const [testName, setTestName] = useState('default_test');
   const [loading, setLoading] = useState(false);
 
   const handleStart = async () => {
-    if (!testName) {
-      setStatus('Enter a test name first');
-      return;
-    }
+    const nameToUse = testName || 'default_test';
     setLoading(true);
     try {
-      await api.startRecord(testName);
-      setStatus(`Recording ${testName}...`);
+      await api.startRecord(nameToUse);
+      setStatus(`Recording ${nameToUse}...`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {
@@ -70,14 +67,11 @@ function RecordPane({ setStatus }) {
   };
 
   const handleReplay = async () => {
-    if (!testName) {
-      setStatus('Enter a test name first');
-      return;
-    }
+    const nameToUse = testName || 'default_test';
     setLoading(true);
     try {
-      await api.startReplay(testName);
-      setStatus(`Replaying ${testName}...`);
+      await api.startReplay(nameToUse);
+      setStatus(`Replaying ${nameToUse}...`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {
