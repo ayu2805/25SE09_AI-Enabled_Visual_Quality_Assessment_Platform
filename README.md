@@ -1,79 +1,126 @@
-# 25SE09: AI-Enabled_Visual_Quality_Assessment_Platform
+# 25SE09: AI-Enabled Visual Quality Assessment Platform
 
-This repository contains a powerful Python script, `automator.py` is a powerful utility that combines low-level Android Debug Bridge (ADB) event recording/replay, Appium-based screen monitoring, and advanced AI models (BLIP and EasyOCR) for visual regression testing and change analysis between different versions of an Android application with an user friendly graphical user interface made with React.
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-%20AGPL-yellow.svg)](https://opensource.org/license/agpl-v3)
+[![React](https://img.shields.io/badge/Frontend-React%2019-blue?logo=react)](https://react.dev/)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.8+-3776AB?logo=python)](https://www.python.org/)
+[![Vite](https://img.shields.io/badge/Build-Vite-646CFF?logo=vite)](https://vitejs.dev/)
 
-## Features
+An advanced visual regression testing and change analysis platform for Android applications. It combines low-level ADB event automation with AI-driven visual comparison (BLIP & EasyOCR) to detect textual, visual, and layout changes between different versions of an app.
 
-1.  **ADB Event Recording (`record`):** Capture raw touch and swipe events from an Android device and save them as a JSON script.
-2.  **ADB Event Replay (`replay`):** Execute the recorded JSON script to automate interactions.
-3.  **Appium Monitoring (`monitor`):** Continuously monitor an application, capturing screenshots whenever the screen content (based on page source hash) changes. Screenshots are organized by package and version.
-4.  **Full Automation (`full_auto`):** Run a recorded script while simultaneously monitoring and capturing screenshots, creating a complete test run artifact.
-5.  **AI Visual Comparison (`compare`):** Analyze two sets of captured screenshots (from two different app versions) using structural similarity, OCR, and visual captioning (BLIP) to automatically identify and report:
-    *   Textual changes (e.g., "Login" changed to "Sign In").
-    *   Visual content changes (e.g., an image or icon was updated).
-    *   Layout shifts (elements moved or resized).
+---
 
-6. All of it in a user friendly graphical user interface made with React.
+## Key Features
+
+*   **ADB Automation**: 
+    *   **Record**: Capture raw touch and swipe events from Android devices as JSON scripts.
+    *   **Replay**: Execute recorded scripts to automate user journeys.
+*   **Intelligent Monitoring**: Continuously captures screenshots based on page source changes, organized by package name and version.
+*   **AI-Powered Analysis**:
+    *   **Textual Detection**: Uses **EasyOCR** to find precise changes in labels and content.
+    *   **Visual Captioning**: Employs **BLIP (Vision-Language Model)** to describe visual changes (e.g., "red button" to "blue icon").
+    *   **Structural Comparison**: Uses **SSIM** to identify layout shifts and modified regions.
+*   **Modern Dashboard**: A user-friendly React-based interface to manage test runs and view detailed comparison reports.
+
+---
+
+## Tech Stack
+
+### Frontend
+- **Framework**: React 19
+- **Build Tool**: Vite
+- **Styling**: Tailwind CSS 4
+- **Environment**: Node.js
+
+### Backend
+- **Core**: Python 3.8+
+- **API**: FastAPI & Uvicorn
+- **AI/ML**: PyTorch, Transformers (BLIP), EasyOCR, Scikit-Image
+- **Vision**: OpenCV, Pillow
+- **Automation**: Appium Python Client, Selenium, ADB
+
+---
 
 ## Prerequisites
 
+Before setting up, ensure you have the following installed:
+
 1.  **Python 3.8+**
-2.  **ADB (Android Debug Bridge):** Must be installed and accessible in your system PATH.
-3.  **Appium Server:** Must be installed and runnable via the `appium` command.
-4.  **Android Device/Emulator:** Must be connected and recognized by ADB (`adb devices`).
-5.  **Environment Setup:**
+2.  **Node.js & npm**
+3.  **Android SDK**: Must have `adb` and `emulator` in your system PATH.
+4.  **Appium Server**: `npm install -g appium`
+5.  **PostgreSQL**: A running instance for storing test artifacts and metadata.
 
-    You **must** export the following environment variables for the automation tools to function correctly.
+---
 
-    **macOS / Linux:**
+## Environment Setup
 
-    ```bash
-    export ANDROID_HOME="/path/to/your/android-sdk/" JAVA_HOME="/path/to/your/java/jvm"
-    ```
-    > The Android SDK path must contain the `adb` binary and `emulator`.
+Set the following environment variables for automation and database connectivity:
 
-    ```bash
-    export DB_HOST="your_hostname" \
-           DB_NAME="your_database_name" \
-           DB_USER="your_username" \
-           DB_PASSWORD="your_password" \
-           DB_PORT="your_port_number"
-    ```
-    > `DB_HOST`, `DB_NAME` and `DB_PORT` are optional and defaults to `localhost`, `25SE09` and `5432`, respectively.
+### macOS / Linux
+```bash
+# Android & Java
+export ANDROID_HOME="/path/to/android-sdk/"
+export JAVA_HOME="/path/to/java/jvm"
+
+# Database Configuration
+export DB_HOST="localhost"
+export DB_NAME="25SE09"
+export DB_USER="your_username"
+export DB_PASSWORD="your_password"
+export DB_PORT="5432"
+```
+
+---
 
 ## Installation
 
-### 1. Install Python Dependencies
-
-The script relies on several heavy libraries, including PyTorch for the AI models.
-
+### 1. Clone the Repository
 ```bash
+git clone https://github.com/ayu2805/25SE09_AI-Enabled_Visual_Quality_Assessment_Platform.git
+cd 25SE09_AI-Enabled_Visual_Quality_Assessment_Platform
+```
+
+### 2. Backend Setup
+```bash
+# Virtual Environment Configuration (Optional)
+python -m venv venv
+source venv/bin/activate
+
 pip install -r requirements.txt
 ```
+> **Note**: For GPU acceleration in AI analysis, ensure you have the correct version of [PyTorch](https://pytorch.org/get-started/locally/) installed for your CUDA version.
 
-*(Note: If you have a CUDA-enabled GPU, ensure you install the correct PyTorch version for GPU acceleration before running the script.)*
-
-### 2. Install Appium
-
-Install Appium globally (requires Node.js):
-
+### 3. Frontend Setup
 ```bash
-npm install -g appium
+npm install
 ```
+
+---
 
 ## Usage
 
-### Starting the Dashboard & Backend
-
+### Start the Platform
+Run both the React dashboard and the Python backend concurrently:
 ```bash
-npm install
 npm run dev
 ```
 
+### Individual Commands
+- **Frontend only**: `npm run dev:frontend`
+- **Backend only**: `npm run dev:backend`
+
+---
+
 ## AI Model Details
 
-The `ChangeAnalyzer` class uses the following models for robust analysis:
+The `ChangeAnalyzer` module leverages three pillars of analysis:
+1.  **SSIM (Structural Similarity Index)**: Rapidly flags regions of interest where pixels have changed.
+2.  **EasyOCR**: Extracts text from flagged regions to provide a "diff" of UI copy.
+3.  **BLIP (Bootstrapping Language-Image Pre-training)**: Generates descriptive captions for visual components, enabling semantic change detection beyond simple pixel differences.
 
-*   **Structural Similarity Index (SSIM):** Used to quickly identify regions of difference between two images.
-*   **EasyOCR:** Used to extract text from the difference regions to detect precise textual changes.
-*   **BLIP (Bootstrapping Language-Image Pre-training):** A large vision-language model used to generate descriptive captions for the difference regions, helping to identify visual changes (e.g., "a red button" changed to "a green icon").
+---
+
+## License
+
+This project is licensed under the **AGPL-3.0-only License**. See the [LICENSE](LICENSE) file for details.
