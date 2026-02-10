@@ -48,9 +48,11 @@ export const api = {
 
   getArtifactUrl: (id) => `${API_URL}/artifacts/${id}`,
 
-  // New screenshot endpoints
   getScreenshots: () =>
     request(`${API_URL}/screenshots`),
 
   getScreenshotUrl: (id) => `${API_URL}/screenshots/${id}`,
+
+  getAvailableData: () =>
+    request(`${API_URL}/available-data`),
 };

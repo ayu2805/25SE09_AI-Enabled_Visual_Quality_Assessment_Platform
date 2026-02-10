@@ -482,6 +482,16 @@ def get_screenshots():
         for r in rows
     ]
 
+@app.get("/available-data")
+def get_available_data():
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT DISTINCT package, version FROM screenshots ORDER BY version")
+        rows = cur.fetchall()
+        cur.close()
+    if not rows:
+        return []
+    return [{"package": r[0], "version": r[1]} for r in rows]
 
 @app.get("/screenshots/{screenshot_id}")
 def get_screenshot_image(screenshot_id: int):

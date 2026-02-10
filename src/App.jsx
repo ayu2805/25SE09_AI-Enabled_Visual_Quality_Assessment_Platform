@@ -235,6 +235,15 @@ function MonitorPane({ setStatus }) {
 function ComparePane({ setStatus }) {
   const [form, setForm] = useState({ pkg: '', v1: '', v2: '' });
   const [loading, setLoading] = useState(false);
+  const [availableData, setAvailableData] = useState([]);
+  const [dataLoading, setDataLoading] = useState(true);
+
+  useEffect(() => {
+    api.getAvailableData()
+      .then(setAvailableData)
+      .catch((err) => setStatus(`Error loading available data: ${err.message}`))
+      .finally(() => setDataLoading(false));
+  }, [setStatus]);
 
   const runCompare = async () => {
     setLoading(true);
@@ -248,30 +257,69 @@ function ComparePane({ setStatus }) {
     }
   };
 
+  const grouped = availableData.reduce((acc, item) => {
+    if (!acc[item.package]) acc[item.package] = [];
+    acc[item.package].push(item.version);
+    return acc;
+  }, {});
+
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-2xl font-bold">Visual Comparison</h2>
-      <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
-        <input 
-          placeholder="Package" 
-          className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-          onChange={(e) => setForm({...form, pkg: e.target.value})}
-        />
-        <div className="flex gap-4">
+    <div className="h-full flex gap-6">
+      {/* Left side: Compare Form */}
+      <div className="max-w-md space-y-6">
+        <h2 className="text-2xl font-bold">Visual Comparison</h2>
+        <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
           <input 
-            placeholder="Version 1 (e.g. 1.0.0)" 
-            className="w-1/2 bg-gray-700 border border-gray-600 rounded px-3 py-2"
-            onChange={(e) => setForm({...form, v1: e.target.value})}
+            placeholder="Package" 
+            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+            onChange={(e) => setForm({...form, pkg: e.target.value})}
           />
-          <input 
-            placeholder="Version 2 (e.g. 1.1.0)" 
-            className="w-1/2 bg-gray-700 border border-gray-600 rounded px-3 py-2"
-            onChange={(e) => setForm({...form, v2: e.target.value})}
-          />
+          <div className="flex gap-4">
+            <input 
+              placeholder="Version 1 (e.g. 1.0.0)" 
+              className="w-1/2 bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              onChange={(e) => setForm({...form, v1: e.target.value})}
+            />
+            <input 
+              placeholder="Version 2 (e.g. 1.1.0)" 
+              className="w-1/2 bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              onChange={(e) => setForm({...form, v2: e.target.value})}
+            />
+          </div>
+          <button onClick={runCompare} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-2 rounded">
+            {loading ? 'Analyzing...' : 'Run Analysis'}
+          </button>
         </div>
-        <button onClick={runCompare} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-2 rounded">
-          {loading ? 'Analyzing...' : 'Run Analysis'}
-        </button>
+      </div>
+
+      {/* Right side: Available Data Panel */}
+      <div className="flex-1 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
+        <div className="p-4 bg-gray-700 font-bold">Available Data</div>
+        <div className="flex-1 overflow-auto p-4">
+          {dataLoading ? (
+            <div className="text-gray-500 text-center py-4">Loading...</div>
+          ) : availableData.length === 0 ? (
+            <div className="text-gray-500 text-center py-4">No data available</div>
+          ) : (
+            <div className="space-y-4">
+              {Object.entries(grouped).map(([pkg, versions]) => (
+                <div key={pkg} className="bg-gray-700/50 rounded border border-gray-600 p-3">
+                  <div className="font-bold text-blue-300 mb-2">{pkg}</div>
+                  <div className="flex flex-wrap gap-2">
+                    {versions.map((v) => (
+                      <span
+                        key={v}
+                        className="text-sm bg-gray-600 text-gray-200 px-2 py-1 rounded"
+                      >
+                        v{v}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
