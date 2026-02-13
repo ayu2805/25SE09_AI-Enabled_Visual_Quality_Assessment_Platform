@@ -477,7 +477,7 @@ function ReportsPane({ setStatus }) {
               {selected.report}
             </pre>
             
-            <h4 className="font-bold mb-2">Diff Artifacts</h4>
+            <h4 className="font-bold mb-2">Approximate Diff Artifacts</h4>
             <div className="grid grid-cols-2 gap-4">
               {selected.artifacts.map(art => (
                 <div key={art.id} className="bg-gray-700 p-2 rounded">
