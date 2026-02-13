@@ -311,7 +311,7 @@ function ComparePane({ setStatus }) {
                         key={v}
                         className="text-sm bg-gray-600 text-gray-200 px-2 py-1 rounded"
                       >
-                        v{v}
+                        {v}
                       </span>
                     ))}
                   </div>

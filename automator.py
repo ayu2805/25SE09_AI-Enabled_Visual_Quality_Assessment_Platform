@@ -8,6 +8,8 @@ import threading
 import psycopg2
 import psycopg2.errors
 import numpy as np
+import cv2
+from ollama import chat
 from contextlib import contextmanager
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.responses import Response
@@ -21,14 +23,15 @@ logger = logging.getLogger(__name__)
 
 # --- Constants ---
 APPIUM_URL = "http://localhost:4723"
-BLIP_MODEL_NAME = "Salesforce/blip-image-captioning-large"
+OLLAMA_MODEL = "gemma3:27b-cloud"
 TAP_THRESHOLD_PX = 30
 APPIUM_CMD_TIMEOUT = 3600
 MONITOR_POLL_INTERVAL = 1
 REPLAY_STEP_DELAY = 1.5
-SSIM_SKIP_THRESHOLD = 0.995
-MIN_CONTOUR_AREA = 150
-DIFF_BORDER_PAD = 5
+DIFF_THRESHOLD = 30
+MORPH_KERNEL_SIZE = 7
+DILATE_ITERATIONS = 3
+CLOSE_ITERATIONS = 3
 
 app = FastAPI()
 
@@ -212,59 +215,85 @@ def monitor_task(package, activity, stop_event):
         if driver is not None:
             driver.quit()
 
+
 class ChangeAnalyzer:
-    def __init__(self):
-        import cv2
-        import torch
-        from transformers import BlipProcessor, BlipForConditionalGeneration
-        import easyocr
-        
-        self.cv2 = cv2
-        self.torch = torch
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.processor = BlipProcessor.from_pretrained(BLIP_MODEL_NAME, use_fast=True)
-        self.model = BlipForConditionalGeneration.from_pretrained(BLIP_MODEL_NAME).to(self.device)
-        self.reader = easyocr.Reader(['en'], gpu=(self.device == "cuda"))
+    """Compares screenshot pairs using Ollama (LLM) for semantic diff
+    descriptions and OpenCV absdiff + contour detection for visual
+    region highlighting."""
 
     def decode_image(self, img_bytes):
         nparr = np.frombuffer(img_bytes, np.uint8)
-        return self.cv2.imdecode(nparr, self.cv2.IMREAD_COLOR)
+        return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
     def prepare_images(self, img1, img2):
-        if img1 is None or img2 is None: return None, None
+        if img1 is None or img2 is None:
+            return None, None
         if img1.shape != img2.shape:
-            img2 = self.cv2.resize(img2, (img1.shape[1], img1.shape[0]))
+            h = min(img1.shape[0], img2.shape[0])
+            w = min(img1.shape[1], img2.shape[1])
+            img1 = cv2.resize(img1, (w, h))
+            img2 = cv2.resize(img2, (w, h))
         return img1, img2
 
     def get_diff_regions(self, img1, img2, ignore_height):
-        from skimage.metrics import structural_similarity
-        g1 = self.cv2.cvtColor(img1, self.cv2.COLOR_BGR2GRAY)
-        g2 = self.cv2.cvtColor(img2, self.cv2.COLOR_BGR2GRAY)
-        score, diff = structural_similarity(g1, g2, full=True)
-        diff = (diff * 255).astype("uint8")
-        mask = self.cv2.threshold(diff, 0, 255, self.cv2.THRESH_BINARY_INV | self.cv2.THRESH_OTSU)[1]
-        if ignore_height > 0: mask[0:ignore_height, :] = 0
-        kernel = self.cv2.getStructuringElement(self.cv2.MORPH_RECT, (5, 5))
-        mask = self.cv2.morphologyEx(mask, self.cv2.MORPH_CLOSE, kernel)
-        cnts = self.cv2.findContours(mask, self.cv2.RETR_EXTERNAL, self.cv2.CHAIN_APPROX_SIMPLE)
-        return cnts[0] if len(cnts) == 2 else cnts[1], score
+        """Return contours of differing regions and the thresholded mask."""
+        gray1 = cv2.cvtColor(img1, cv2.COLOR_BGR2GRAY)
+        gray2 = cv2.cvtColor(img2, cv2.COLOR_BGR2GRAY)
 
-    def extract_text(self, image, bbox):
-        x, y, w, h = bbox
-        roi = image[y:y+h, x:x+w]
-        roi = self.cv2.copyMakeBorder(roi, DIFF_BORDER_PAD, DIFF_BORDER_PAD, DIFF_BORDER_PAD, DIFF_BORDER_PAD, self.cv2.BORDER_CONSTANT, value=[255, 255, 255])
-        results = self.reader.readtext(roi, detail=0)
-        return " ".join(results).strip()
+        diff = cv2.absdiff(gray1, gray2)
+        _, thresh = cv2.threshold(diff, DIFF_THRESHOLD, 255, cv2.THRESH_BINARY)
 
-    def describe_roi(self, image, bbox):
-        from PIL import Image
-        x, y, w, h = bbox
-        roi = image[y:y+h, x:x+w]
-        rgb = self.cv2.cvtColor(roi, self.cv2.COLOR_BGR2RGB)
-        inputs = self.processor(Image.fromarray(rgb), return_tensors="pt").to(self.device)
-        with self.torch.no_grad():
-            out = self.model.generate(**inputs, max_new_tokens=30)
-        return self.processor.decode(out[0], skip_special_tokens=True)
+        if ignore_height > 0:
+            thresh[0:ignore_height, :] = 0
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (MORPH_KERNEL_SIZE, MORPH_KERNEL_SIZE))
+        thresh = cv2.dilate(thresh, kernel, iterations=DILATE_ITERATIONS)
+        thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel, iterations=CLOSE_ITERATIONS)
+
+        contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        return contours
+
+    def describe_differences(self, img1_bytes, img2_bytes, tmp_dir="/tmp"):
+        """Send both images to Ollama and return an LLM-generated
+        description of every visual difference."""
+        path1 = os.path.join(tmp_dir, "compare_v1.png")
+        path2 = os.path.join(tmp_dir, "compare_v2.png")
+
+        with open(path1, "wb") as f:
+            f.write(img1_bytes)
+        with open(path2, "wb") as f:
+            f.write(img2_bytes)
+
+        try:
+            response = chat(
+                model=OLLAMA_MODEL,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": (
+                            "You are an expert image comparison assistant.\n"
+                            "I am providing two images. Carefully examine both and "
+                            "list ALL visual differences between Image 1 and Image 2.\n"
+                            "For each difference, describe the approximate location in the image "
+                            "(e.g., top-left, center, bottom-right) and what changed.\n"
+                            "Be precise and specific, and return your answer as numbered points only, "
+                            "without any extra messages."
+                        ),
+                        "images": [path1, path2],
+                    }
+                ],
+            )
+            return response.message.content
+        except Exception as e:
+            logger.error("Ollama comparison failed: %s", e)
+            return f"(LLM comparison unavailable: {e})"
+        finally:
+            for p in (path1, path2):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
 
 def compare_task(package, v1, v2, ignore_top):
     with db_connection() as conn:
@@ -278,70 +307,76 @@ def compare_task(package, v1, v2, ignore_top):
             return
 
         analyzer = ChangeAnalyzer()
-        findings = {
-            "text_changes": defaultdict(list),
-            "visual_changes": defaultdict(list),
-            "layout_shifts": defaultdict(list)
-        }
         diff_artifacts = []
+        all_llm_descriptions = []
 
         min_len = min(len(v1_rows), len(v2_rows))
 
         for idx in range(min_len):
-            im1 = analyzer.decode_image(v1_rows[idx][0])
-            im2 = analyzer.decode_image(v2_rows[idx][0])
+            raw1 = bytes(v1_rows[idx][0])
+            raw2 = bytes(v2_rows[idx][0])
+
+            im1 = analyzer.decode_image(raw1)
+            im2 = analyzer.decode_image(raw2)
             im1, im2 = analyzer.prepare_images(im1, im2)
-            if im1 is None: continue
+            if im1 is None:
+                continue
 
-            contours, ssim = analyzer.get_diff_regions(im1, im2, ignore_top)
-            if ssim > SSIM_SKIP_THRESHOLD: continue
+            # --- OpenCV contour-based diff detection ---
+            contours = analyzer.get_diff_regions(im1, im2, ignore_top)
 
-            vis_img = im2.copy()
+            if not contours:
+                continue
 
-            for c in contours:
-                x, y, w, h = analyzer.cv2.boundingRect(c)
-                if w * h < MIN_CONTOUR_AREA: continue
-                bbox = (x, y, w, h)
+            # --- Ollama LLM-based semantic description ---
+            llm_desc = analyzer.describe_differences(raw1, raw2)
+            all_llm_descriptions.append(f"Screen {idx + 1}:\n{llm_desc}")
 
-                text_v1 = analyzer.extract_text(im1, bbox)
-                text_v2 = analyzer.extract_text(im2, bbox)
+            # --- Annotate the diff image ---
+            annotated_img1 = im1.copy()
+            annotated_img2 = im2.copy()
 
-                if text_v1 != text_v2:
-                    desc = f"'{text_v1}' -> '{text_v2}'"
-                    findings["text_changes"][desc].append(f"Screen {idx+1}")
-                    color, label = (255, 0, 0), "Text Diff"
-                else:
-                    d1 = analyzer.describe_roi(im1, bbox)
-                    d2 = analyzer.describe_roi(im2, bbox)
-                    if d1 == d2:
-                        desc = f"Layout Shift: {d2}"
-                        findings["layout_shifts"][desc].append(f"Screen {idx+1}")
-                        color, label = (0, 255, 255), "Layout"
-                    else:
-                        desc = f"{d1} -> {d2}"
-                        findings["visual_changes"][desc].append(f"Screen {idx+1}")
-                        color, label = (0, 0, 255), "Visual"
+            for diff_num, contour in enumerate(contours, start=1):
+                x, y, w, h = cv2.boundingRect(contour)
 
-                analyzer.cv2.rectangle(vis_img, (x, y), (x+w, y+h), color, 2)
-                analyzer.cv2.putText(vis_img, label, (x, y-5), analyzer.cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+                cv2.drawContours(annotated_img1, [contour], -1, (0, 255, 0), 2)
+                cv2.drawContours(annotated_img2, [contour], -1, (0, 255, 0), 2)
 
-            res, enc = analyzer.cv2.imencode('.jpg', vis_img)
+                cv2.rectangle(annotated_img1, (x, y), (x + w, y + h), (0, 0, 255), 2)
+                cv2.rectangle(annotated_img2, (x, y), (x + w, y + h), (0, 0, 255), 2)
+
+                cv2.putText(annotated_img1, f"#{diff_num}", (x, y - 10),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                cv2.putText(annotated_img2, f"#{diff_num}", (x, y - 10),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+
+            side_by_side = np.hstack((annotated_img1, annotated_img2))
+            res, enc = cv2.imencode('.jpg', side_by_side)
             if res:
-                diff_artifacts.append((f"diff_screen_{idx+1}.jpg", enc.tobytes()))
+                diff_artifacts.append((f"diff_screen_{idx + 1}.jpg", enc.tobytes()))
 
-        report_lines = [f"Comparison: {package} ({v1} vs {v2})", "="*50]
-        for k, v in findings.items():
-            if v:
-                report_lines.append(f"\n[{k.replace('_', ' ').title()}]")
-                for desc, screens in v.items():
-                    report_lines.append(f" - {desc} [Screens: {', '.join(screens)}]")
+        # --- Build the report ---
+        report_lines = [f"Comparison: {package} ({v1} vs {v2})", "=" * 50]
+
+        if all_llm_descriptions:
+            report_lines.append("\n[LLM-Detected Differences]")
+            for desc in all_llm_descriptions:
+                report_lines.append(desc)
+        else:
+            report_lines.append("\nNo visual differences detected.")
 
         final_report = "\n".join(report_lines)
-        cur.execute("INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id", (package, v1, v2, final_report))
+        cur.execute(
+            "INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id",
+            (package, v1, v2, final_report)
+        )
         rid = cur.fetchone()[0]
 
         for name, data in diff_artifacts:
-            cur.execute("INSERT INTO comparison_artifacts (report_id, image_name, image_data) VALUES (%s, %s, %s)", (rid, name, psycopg2.Binary(data)))
+            cur.execute(
+                "INSERT INTO comparison_artifacts (report_id, image_name, image_data) VALUES (%s, %s, %s)",
+                (rid, name, psycopg2.Binary(data))
+            )
 
         conn.commit()
         cur.close()
