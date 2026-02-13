@@ -50,7 +50,7 @@ Before setting up, ensure you have the following installed:
 3.  **Android SDK**: Must have `adb` and `emulator` in your system PATH.
 4.  **Appium Server**: `npm install -g appium`
 5.  **PostgreSQL**: A running instance for storing test artifacts and metadata.
-
+6.  **Ollama**: To select AI models(`gemma3:27b` is used by default).
 ---
 
 ## Environment Setup
@@ -69,6 +69,9 @@ export DB_NAME="25SE09"
 export DB_USER="your_username"
 export DB_PASSWORD="your_password"
 export DB_PORT="5432"
+
+# AI model selection
+export OLLAMA_MODEL="your_prefered_vision_model"
 ```
 
 ---
@@ -88,6 +91,9 @@ python -m venv venv
 source venv/bin/activate
 
 pip install -r requirements.txt
+
+# Setup ollama
+ollama run gemma3:27b
 ```
 > **Note**: For GPU acceleration in AI analysis, ensure you have the correct version of [PyTorch](https://pytorch.org/get-started/locally/) installed for your CUDA version.
 

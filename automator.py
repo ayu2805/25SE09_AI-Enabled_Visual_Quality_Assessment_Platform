@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from psycopg2.extras import Json
 from collections import defaultdict
+from typing import List
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -403,6 +404,15 @@ class CompareRequest(BaseModel):
     v2: str
     ignore_top: int = IGNORE_TOP_PX
 
+class ChangeLabel(BaseModel):
+    screen_number: int
+    change_number: int
+    change_text: str
+    label: str  # "bug", "expected", "needs_review"
+
+class SaveLabelsRequest(BaseModel):
+    labels: List[ChangeLabel]
+
 @app.post("/record/start")
 def start_record(req: RecordRequest, background_tasks: BackgroundTasks):
     if "recording" in ACTIVE_SESSIONS:
@@ -518,6 +528,53 @@ def delete_report(report_id: int):
     if not row:
         raise HTTPException(status_code=404, detail="Report not found")
     return {"status": "deleted", "id": report_id}
+
+@app.get("/reports/{report_id}/labels")
+def get_report_labels(report_id: int):
+    """Retrieve all change labels for a report."""
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT screen_number, change_number, change_text, label "
+            "FROM change_labels WHERE report_id = %s ORDER BY screen_number, change_number",
+            (report_id,)
+        )
+        rows = cur.fetchall()
+        cur.close()
+    return [
+        {
+            "screen_number": r[0],
+            "change_number": r[1],
+            "change_text": r[2],
+            "label": r[3],
+        }
+        for r in rows
+    ]
+
+
+@app.put("/reports/{report_id}/labels")
+def save_report_labels(report_id: int, req: SaveLabelsRequest):
+    """Upsert change labels for a report (insert or update on conflict)."""
+    with db_connection() as conn:
+        cur = conn.cursor()
+        # Verify report exists
+        cur.execute("SELECT id FROM comparison_reports WHERE id = %s", (report_id,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Report not found")
+
+        for lbl in req.labels:
+            cur.execute(
+                """
+                INSERT INTO change_labels (report_id, screen_number, change_number, change_text, label)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (report_id, screen_number, change_number)
+                DO UPDATE SET label = EXCLUDED.label, change_text = EXCLUDED.change_text
+                """,
+                (report_id, lbl.screen_number, lbl.change_number, lbl.change_text, lbl.label),
+            )
+        conn.commit()
+        cur.close()
+    return {"status": "saved", "count": len(req.labels)}
 
 @app.get("/artifacts/{artifact_id}")
 def get_artifact(artifact_id: int):
@@ -652,6 +709,16 @@ if __name__ == "__main__":
                 report_id INTEGER REFERENCES comparison_reports(id),
                 image_name TEXT,
                 image_data BYTEA
+            );
+            CREATE TABLE IF NOT EXISTS change_labels (
+                id SERIAL PRIMARY KEY,
+                report_id INTEGER NOT NULL REFERENCES comparison_reports(id) ON DELETE CASCADE,
+                screen_number INTEGER NOT NULL,
+                change_number INTEGER NOT NULL,
+                change_text TEXT NOT NULL,
+                label VARCHAR(20) NOT NULL DEFAULT 'needs_review',
+                created_at TIMESTAMP DEFAULT NOW(),
+                UNIQUE(report_id, screen_number, change_number)
             );
         """)
         conn.commit()

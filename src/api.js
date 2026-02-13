@@ -74,4 +74,14 @@ export const api = {
 
   getAvailableData: () =>
     request(`${API_URL}/available-data`),
+
+  getReportLabels: (reportId) =>
+    request(`${API_URL}/reports/${reportId}/labels`),
+
+  saveReportLabels: (reportId, labels) =>
+    request(`${API_URL}/reports/${reportId}/labels`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ labels }),
+    }),
 };

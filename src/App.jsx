@@ -384,6 +384,12 @@ function ReportsPane({ setStatus }) {
   const [loading, setLoading] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
+  const [reportExpanded, setReportExpanded] = useState(false);
+  const [parsedChanges, setParsedChanges] = useState([]);
+  const [changeLabels, setChangeLabels] = useState({});
+  const [savingLabels, setSavingLabels] = useState(false);
+  const [collapsedScreens, setCollapsedScreens] = useState({});
+
   const fetchReports = () => {
     setLoading(true);
     api.getReports()
@@ -396,12 +402,90 @@ function ReportsPane({ setStatus }) {
     fetchReports();
   }, [setStatus]);
 
+  const parseReportChanges = (reportText) => {
+    const lines = reportText.split('\n');
+    const changes = [];
+    let currentScreen = 0;
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+
+      const screenMatch = trimmed.match(/^Screen\s+(\d+)\s*:/i);
+      if (screenMatch) {
+        currentScreen = parseInt(screenMatch[1], 10);
+        continue;
+      }
+
+      const changeMatch = trimmed.match(/^(\d+)[.)]\s+(.+)/);
+      if (changeMatch && currentScreen > 0) {
+        changes.push({
+          screen: currentScreen,
+          number: parseInt(changeMatch[1], 10),
+          text: changeMatch[2].trim(),
+        });
+      }
+    }
+
+    return changes;
+  };
+
   const loadDetail = async (id) => {
     try {
       const detail = await api.getReportDetail(id);
-      setSelected(detail);
+      setSelected({ ...detail, id });
+
+      const changes = parseReportChanges(detail.report);
+      setParsedChanges(changes);
+
+      try {
+        const savedLabels = await api.getReportLabels(id);
+        const labelMap = {};
+        savedLabels.forEach((l) => {
+          labelMap[`${l.screen_number}-${l.change_number}`] = l.label;
+        });
+        changes.forEach((c) => {
+          const key = `${c.screen}-${c.number}`;
+          if (!labelMap[key]) labelMap[key] = 'needs_review';
+        });
+        setChangeLabels(labelMap);
+      } catch {
+        const labelMap = {};
+        changes.forEach((c) => {
+          labelMap[`${c.screen}-${c.number}`] = 'needs_review';
+        });
+        setChangeLabels(labelMap);
+      }
+
+      setReportExpanded(false);
+      setCollapsedScreens({});
     } catch (err) {
       setStatus(`Error loading report: ${err.message}`);
+    }
+  };
+
+  const handleLabelChange = (screen, number, label) => {
+    setChangeLabels((prev) => ({
+      ...prev,
+      [`${screen}-${number}`]: label,
+    }));
+  };
+
+  const handleSaveLabels = async () => {
+    if (!selected?.id) return;
+    setSavingLabels(true);
+    try {
+      const labels = parsedChanges.map((c) => ({
+        screen_number: c.screen,
+        change_number: c.number,
+        change_text: c.text,
+        label: changeLabels[`${c.screen}-${c.number}`] || 'needs_review',
+      }));
+      await api.saveReportLabels(selected.id, labels);
+      setStatus('Labels saved successfully.');
+    } catch (err) {
+      setStatus(`Error saving labels: ${err.message}`);
+    } finally {
+      setSavingLabels(false);
     }
   };
 
@@ -410,8 +494,10 @@ function ReportsPane({ setStatus }) {
       await api.deleteReport(id);
       setStatus('Report deleted.');
       setReports((prev) => prev.filter((r) => r.id !== id));
-      if (selected && selected.report && confirmDelete?.id === id) {
+      if (selected && confirmDelete?.id === id) {
         setSelected(null);
+        setParsedChanges([]);
+        setChangeLabels({});
       }
     } catch (err) {
       setStatus(`Error deleting report: ${err.message}`);
@@ -419,6 +505,35 @@ function ReportsPane({ setStatus }) {
       setConfirmDelete(null);
     }
   };
+
+  const toggleScreen = (screenNum) => {
+    setCollapsedScreens((prev) => ({
+      ...prev,
+      [screenNum]: !prev[screenNum],
+    }));
+  };
+
+  const changesByScreen = parsedChanges.reduce((acc, c) => {
+    if (!acc[c.screen]) acc[c.screen] = [];
+    acc[c.screen].push(c);
+    return acc;
+  }, {});
+
+  const labelCounts = Object.values(changeLabels).reduce(
+    (acc, label) => {
+      acc[label] = (acc[label] || 0) + 1;
+      return acc;
+    },
+    {}
+  );
+
+  const LABEL_OPTIONS = [
+    { value: 'bug', label: '🐛 Bug', color: 'bg-red-600', textColor: 'text-red-300', borderColor: 'border-red-500' },
+    { value: 'expected', label: '✅ Expected', color: 'bg-green-600', textColor: 'text-green-300', borderColor: 'border-green-500' },
+    { value: 'needs_review', label: '🔍 Needs Review', color: 'bg-yellow-600', textColor: 'text-yellow-300', borderColor: 'border-yellow-500' },
+  ];
+
+  const getLabelStyle = (label) => LABEL_OPTIONS.find((l) => l.value === label) || LABEL_OPTIONS[2];
 
   return (
     <div className="h-full flex gap-6">
@@ -430,6 +545,7 @@ function ReportsPane({ setStatus }) {
         />
       )}
 
+      {/* Left: History list */}
       <div className="w-1/3 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
         <div className="p-4 bg-gray-700 font-bold flex items-center justify-between">
           <span>History</span>
@@ -446,9 +562,9 @@ function ReportsPane({ setStatus }) {
           ) : reports.length === 0 ? (
             <div className="p-3 text-gray-500 text-center">No reports yet</div>
           ) : (
-            reports.map(r => (
-              <div 
-                key={r.id} 
+            reports.map((r) => (
+              <div
+                key={r.id}
                 className="p-3 bg-gray-700/50 hover:bg-gray-600 rounded border border-gray-600 flex items-center justify-between group"
               >
                 <div className="cursor-pointer flex-1" onClick={() => loadDetail(r.id)}>
@@ -469,22 +585,159 @@ function ReportsPane({ setStatus }) {
         </div>
       </div>
 
+      {/* Right: Report detail + Review panel */}
       <div className="flex-1 bg-gray-800 rounded-lg p-6 overflow-auto">
         {selected ? (
-          <div>
-            <h3 className="text-xl font-bold mb-4 border-b border-gray-600 pb-2">Analysis Report</h3>
-            <pre className="whitespace-pre-wrap text-sm text-gray-300 bg-gray-900 p-4 rounded mb-6">
-              {selected.report}
-            </pre>
-            
-            <h4 className="font-bold mb-2">Approximate Diff Artifacts</h4>
-            <div className="grid grid-cols-2 gap-4">
-              {selected.artifacts.map(art => (
-                <div key={art.id} className="bg-gray-700 p-2 rounded">
-                  <div className="text-xs mb-1 text-gray-400">{art.name}</div>
-                  <img src={api.getArtifactUrl(art.id)} alt={art.name} className="w-full rounded border border-gray-600" />
+          <div className="space-y-6">
+            {/* ===== Collapsible Full Report Section ===== */}
+            <div className="border border-gray-600 rounded-lg overflow-hidden">
+              <button
+                onClick={() => setReportExpanded(!reportExpanded)}
+                className="w-full flex items-center justify-between p-4 bg-gray-700 hover:bg-gray-600 transition-colors"
+              >
+                <h3 className="text-xl font-bold">Analysis Report</h3>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-gray-400">
+                    {reportExpanded ? 'Click to minimize' : 'Click to expand'}
+                  </span>
+                  <span className="text-lg">{reportExpanded ? '▲' : '▼'}</span>
                 </div>
-              ))}
+              </button>
+              {reportExpanded && (
+                <div className="p-4">
+                  <pre className="whitespace-pre-wrap text-sm text-gray-300 bg-gray-900 p-4 rounded">
+                    {selected.report}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            {/* ===== Review Panel: Label Changes ===== */}
+            {parsedChanges.length > 0 && (
+              <div className="border border-gray-600 rounded-lg overflow-hidden">
+                <div className="p-4 bg-gray-700 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-lg font-bold">Review Changes</h3>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Label each detected change as Bug, Expected, or Needs Review
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    {/* Summary badges */}
+                    <div className="flex gap-2 text-xs">
+                      <span className="bg-red-600/30 text-red-300 px-2 py-1 rounded">
+                        🐛 {labelCounts.bug || 0}
+                      </span>
+                      <span className="bg-green-600/30 text-green-300 px-2 py-1 rounded">
+                        ✅ {labelCounts.expected || 0}
+                      </span>
+                      <span className="bg-yellow-600/30 text-yellow-300 px-2 py-1 rounded">
+                        🔍 {labelCounts.needs_review || 0}
+                      </span>
+                    </div>
+                    <button
+                      onClick={handleSaveLabels}
+                      disabled={savingLabels}
+                      className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm px-4 py-2 rounded font-bold"
+                    >
+                      {savingLabels ? 'Saving...' : 'Save Labels'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-4 space-y-4">
+                  {Object.entries(changesByScreen).map(([screenNum, changes]) => (
+                    <div key={screenNum} className="border border-gray-600 rounded-lg overflow-hidden">
+                      {/* Screen header - collapsible */}
+                      <button
+                        onClick={() => toggleScreen(screenNum)}
+                        className="w-full flex items-center justify-between p-3 bg-gray-700/50 hover:bg-gray-600/50 transition-colors"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="font-bold text-blue-300">Screen {screenNum}</span>
+                          <span className="text-xs text-gray-400">
+                            {changes.length} change{changes.length !== 1 ? 's' : ''}
+                          </span>
+                          {/* Mini summary per screen */}
+                          <div className="flex gap-1 text-xs">
+                            {(() => {
+                              const screenCounts = changes.reduce((acc, c) => {
+                                const lbl = changeLabels[`${c.screen}-${c.number}`] || 'needs_review';
+                                acc[lbl] = (acc[lbl] || 0) + 1;
+                                return acc;
+                              }, {});
+                              return (
+                                <>
+                                  {screenCounts.bug > 0 && <span className="text-red-400">🐛{screenCounts.bug}</span>}
+                                  {screenCounts.expected > 0 && <span className="text-green-400">✅{screenCounts.expected}</span>}
+                                  {screenCounts.needs_review > 0 && <span className="text-yellow-400">🔍{screenCounts.needs_review}</span>}
+                                </>
+                              );
+                            })()}
+                          </div>
+                        </div>
+                        <span className="text-sm">{collapsedScreens[screenNum] ? '▶' : '▼'}</span>
+                      </button>
+
+                      {/* Change items */}
+                      {!collapsedScreens[screenNum] && (
+                        <div className="divide-y divide-gray-700">
+                          {changes.map((c) => {
+                            const key = `${c.screen}-${c.number}`;
+                            const currentLabel = changeLabels[key] || 'needs_review';
+                            const style = getLabelStyle(currentLabel);
+                            return (
+                              <div
+                                key={key}
+                                className={`p-3 flex items-start gap-3 border-l-4 ${style.borderColor} bg-gray-800/50`}
+                              >
+                                {/* Change number */}
+                                <span className="text-xs text-gray-500 font-mono mt-1 min-w-[2rem]">
+                                  #{c.number}
+                                </span>
+
+                                {/* Change description */}
+                                <p className="flex-1 text-sm text-gray-300">{c.text}</p>
+
+                                {/* Label buttons */}
+                                <div className="flex gap-1 flex-shrink-0">
+                                  {LABEL_OPTIONS.map((opt) => (
+                                    <button
+                                      key={opt.value}
+                                      onClick={() => handleLabelChange(c.screen, c.number, opt.value)}
+                                      className={`text-xs px-2 py-1 rounded transition-all ${
+                                        currentLabel === opt.value
+                                          ? `${opt.color} text-white font-bold ring-2 ring-white/30`
+                                          : 'bg-gray-700 text-gray-400 hover:bg-gray-600'
+                                      }`}
+                                      title={opt.label}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ===== Diff Artifacts ===== */}
+            <div>
+              <h4 className="font-bold mb-2">Approximate Diff Artifacts</h4>
+              <div className="grid grid-cols-2 gap-4">
+                {selected.artifacts.map((art) => (
+                  <div key={art.id} className="bg-gray-700 p-2 rounded">
+                    <div className="text-xs mb-1 text-gray-400">{art.name}</div>
+                    <img src={api.getArtifactUrl(art.id)} alt={art.name} className="w-full rounded border border-gray-600" />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
@@ -550,7 +803,7 @@ function ScreenshotsPane({ setStatus }) {
 
   // Group screenshots by package + version
   const grouped = filtered.reduce((acc, s) => {
-    const key = `${s.package} — v${s.version}`;
+    const key = `${s.package} — ${s.version}`;
     if (!acc[key]) acc[key] = { items: [], package: s.package, version: s.version };
     acc[key].items.push(s);
     return acc;
@@ -567,7 +820,7 @@ function ScreenshotsPane({ setStatus }) {
       )}
       {confirmBulkDelete && (
         <ConfirmDialog
-          message={`Delete all screenshots for ${confirmBulkDelete.package} v${confirmBulkDelete.version}?`}
+          message={`Delete all screenshots for ${confirmBulkDelete.package} ${confirmBulkDelete.version}?`}
           onConfirm={() => handleBulkDelete(confirmBulkDelete.package, confirmBulkDelete.version)}
           onCancel={() => setConfirmBulkDelete(null)}
         />
@@ -670,7 +923,7 @@ function ScreenshotsPane({ setStatus }) {
             <div className="flex items-center justify-between p-4 bg-gray-800">
               <div>
                 <span className="font-bold text-blue-300">{selectedImg.package}</span>
-                <span className="text-gray-400 ml-2">v{selectedImg.version}</span>
+                <span className="text-gray-400 ml-2">{selectedImg.version}</span>
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -689,7 +942,7 @@ function ScreenshotsPane({ setStatus }) {
             </div>
             <img
               src={api.getScreenshotUrl(selectedImg.id)}
-              alt={`${selectedImg.package} v${selectedImg.version}`}
+              alt={`${selectedImg.package} ${selectedImg.version}`}
               className="max-h-[75vh] w-auto mx-auto"
             />
             <div className="p-3 bg-gray-800 text-sm text-gray-400 flex justify-between">
