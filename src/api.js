@@ -23,6 +23,9 @@ export const api = {
   getRecordings: () =>
     request(`${API_URL}/recordings`),
 
+  deleteRecording: (id) =>
+    request(`${API_URL}/recordings/${id}`, { method: "DELETE" }),
+
   startMonitor: (packageName, activity) =>
     request(`${API_URL}/monitor/start`, {
       method: "POST",
@@ -46,12 +49,28 @@ export const api = {
   getReportDetail: (id) =>
     request(`${API_URL}/reports/${id}`),
 
+  deleteReport: (id) =>
+    request(`${API_URL}/reports/${id}`, { method: "DELETE" }),
+
   getArtifactUrl: (id) => `${API_URL}/artifacts/${id}`,
 
   getScreenshots: () =>
     request(`${API_URL}/screenshots`),
 
   getScreenshotUrl: (id) => `${API_URL}/screenshots/${id}`,
+
+  deleteScreenshot: (id) =>
+    request(`${API_URL}/screenshots/${id}`, { method: "DELETE" }),
+
+  deleteScreenshotsBulk: (pkg, version) => {
+    const params = new URLSearchParams();
+    if (pkg) params.append("package", pkg);
+    if (version) params.append("version", version);
+    const qs = params.toString();
+    return request(`${API_URL}/screenshots${qs ? `?${qs}` : ""}`, {
+      method: "DELETE",
+    });
+  },
 
   getAvailableData: () =>
     request(`${API_URL}/available-data`),

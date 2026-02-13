@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 # --- Constants ---
 APPIUM_URL = "http://localhost:4723"
-OLLAMA_MODEL = "gemma3:27b-cloud"
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma3:27b")
 TAP_THRESHOLD_PX = 30
 APPIUM_CMD_TIMEOUT = 3600
 MONITOR_POLL_INTERVAL = 1
@@ -430,6 +430,18 @@ def get_recordings():
         for r in rows
     ]
 
+@app.delete("/recordings/{recording_id}")
+def delete_recording(recording_id: int):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM touch_events WHERE id = %s RETURNING id", (recording_id,))
+        row = cur.fetchone()
+        conn.commit()
+        cur.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    return {"status": "deleted", "id": recording_id}
+
 @app.post("/replay/{name}")
 def start_replay(name: str, background_tasks: BackgroundTasks):
     background_tasks.add_task(replay_task, name)
@@ -484,6 +496,20 @@ def get_report_detail(report_id: int):
         cur.close()
     return {"report": row[0], "artifacts": artifacts}
 
+@app.delete("/reports/{report_id}")
+def delete_report(report_id: int):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        # Delete child artifacts first (FK constraint)
+        cur.execute("DELETE FROM comparison_artifacts WHERE report_id = %s", (report_id,))
+        cur.execute("DELETE FROM comparison_reports WHERE id = %s RETURNING id", (report_id,))
+        row = cur.fetchone()
+        conn.commit()
+        cur.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return {"status": "deleted", "id": report_id}
+
 @app.get("/artifacts/{artifact_id}")
 def get_artifact(artifact_id: int):
     with db_connection() as conn:
@@ -516,6 +542,40 @@ def get_screenshots():
         }
         for r in rows
     ]
+
+@app.delete("/screenshots/{screenshot_id}")
+def delete_screenshot(screenshot_id: int):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM screenshots WHERE id = %s RETURNING id", (screenshot_id,))
+        row = cur.fetchone()
+        conn.commit()
+        cur.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return {"status": "deleted", "id": screenshot_id}
+
+@app.delete("/screenshots")
+def delete_screenshots_bulk(package: str = None, version: str = None):
+    """Delete screenshots filtered by package and/or version.
+    If neither is provided, deletes ALL screenshots."""
+    with db_connection() as conn:
+        cur = conn.cursor()
+        conditions = []
+        params = []
+        if package:
+            conditions.append("package = %s")
+            params.append(package)
+        if version:
+            conditions.append("version = %s")
+            params.append(version)
+
+        where_clause = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        cur.execute(f"DELETE FROM screenshots{where_clause} RETURNING id", params)
+        deleted = cur.fetchall()
+        conn.commit()
+        cur.close()
+    return {"status": "deleted", "count": len(deleted)}
 
 @app.get("/available-data")
 def get_available_data():

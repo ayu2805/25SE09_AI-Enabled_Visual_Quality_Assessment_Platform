@@ -1,6 +1,30 @@
 import { useState, useEffect } from 'react';
 import { api } from './api';
 
+function ConfirmDialog({ message, onConfirm, onCancel }) {
+  return (
+    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+      <div className="bg-gray-800 border border-gray-600 rounded-lg p-6 max-w-sm w-full mx-4">
+        <p className="text-gray-200 mb-6">{message}</p>
+        <div className="flex gap-3 justify-end">
+          <button
+            onClick={onCancel}
+            className="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded text-sm"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            className="px-4 py-2 bg-red-600 hover:bg-red-500 rounded text-sm"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState('record');
   const [status, setStatus] = useState('');
@@ -10,7 +34,6 @@ function App() {
       <div className="w-64 bg-gray-800 p-4 border-r border-gray-700">
         <h1 className="text-xl font-bold mb-8 text-blue-400">25SE09</h1>
         <nav className="space-y-2">
-          {/* Add 'screenshots' to the tabs array */}
           {['record', 'monitor', 'compare', 'reports', 'screenshots'].map((tab) => (
             <button
               key={tab}
@@ -44,6 +67,7 @@ function RecordPane({ setStatus }) {
   const [loading, setLoading] = useState(false);
   const [recordings, setRecordings] = useState([]);
   const [recordingsLoading, setRecordingsLoading] = useState(true);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const getEffectiveName = () => testName.trim() || 'default_test';
 
@@ -101,8 +125,28 @@ function RecordPane({ setStatus }) {
     }
   };
 
+  const handleDelete = async (id) => {
+    try {
+      await api.deleteRecording(id);
+      setStatus('Recording deleted.');
+      setRecordings((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      setStatus(`Error deleting: ${err.message}`);
+    } finally {
+      setConfirmDelete(null);
+    }
+  };
+
   return (
     <div className="h-full flex gap-6">
+      {confirmDelete && (
+        <ConfirmDialog
+          message={`Delete recording "${confirmDelete.name}"?`}
+          onConfirm={() => handleDelete(confirmDelete.id)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
+
       {/* Left side: Controls */}
       <div className="w-1/3 space-y-6">
         <h2 className="text-2xl font-bold">Record & Replay</h2>
@@ -163,13 +207,22 @@ function RecordPane({ setStatus }) {
                     {new Date(r.date).toLocaleString()}
                   </div>
                 </div>
-                <button
-                  onClick={() => handleReplay(r.name)}
-                  disabled={loading}
-                  className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm px-4 py-1.5 rounded"
-                >
-                  Replay
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleReplay(r.name)}
+                    disabled={loading}
+                    className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm px-4 py-1.5 rounded"
+                  >
+                    Replay
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete(r)}
+                    className="bg-red-600/80 hover:bg-red-500 text-sm px-3 py-1.5 rounded"
+                    title="Delete recording"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -329,12 +382,18 @@ function ReportsPane({ setStatus }) {
   const [reports, setReports] = useState([]);
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
-  useEffect(() => {
+  const fetchReports = () => {
+    setLoading(true);
     api.getReports()
       .then(setReports)
       .catch((err) => setStatus(`Error loading reports: ${err.message}`))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchReports();
   }, [setStatus]);
 
   const loadDetail = async (id) => {
@@ -346,10 +405,41 @@ function ReportsPane({ setStatus }) {
     }
   };
 
+  const handleDelete = async (id) => {
+    try {
+      await api.deleteReport(id);
+      setStatus('Report deleted.');
+      setReports((prev) => prev.filter((r) => r.id !== id));
+      if (selected && selected.report && confirmDelete?.id === id) {
+        setSelected(null);
+      }
+    } catch (err) {
+      setStatus(`Error deleting report: ${err.message}`);
+    } finally {
+      setConfirmDelete(null);
+    }
+  };
+
   return (
     <div className="h-full flex gap-6">
+      {confirmDelete && (
+        <ConfirmDialog
+          message={`Delete report for ${confirmDelete.package} (${confirmDelete.v1} vs ${confirmDelete.v2})?`}
+          onConfirm={() => handleDelete(confirmDelete.id)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
+
       <div className="w-1/3 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
-        <div className="p-4 bg-gray-700 font-bold">History</div>
+        <div className="p-4 bg-gray-700 font-bold flex items-center justify-between">
+          <span>History</span>
+          <button
+            onClick={fetchReports}
+            className="text-xs bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded"
+          >
+            Refresh
+          </button>
+        </div>
         <div className="flex-1 overflow-auto p-2 space-y-2">
           {loading ? (
             <div className="p-3 text-gray-500 text-center">Loading...</div>
@@ -359,12 +449,20 @@ function ReportsPane({ setStatus }) {
             reports.map(r => (
               <div 
                 key={r.id} 
-                onClick={() => loadDetail(r.id)}
-                className="p-3 bg-gray-700/50 hover:bg-gray-600 cursor-pointer rounded border border-gray-600"
+                className="p-3 bg-gray-700/50 hover:bg-gray-600 rounded border border-gray-600 flex items-center justify-between group"
               >
-                <div className="font-bold text-blue-300">{r.package}</div>
-                <div className="text-sm">{r.v1} vs {r.v2}</div>
-                <div className="text-xs text-gray-500">{new Date(r.date).toLocaleString()}</div>
+                <div className="cursor-pointer flex-1" onClick={() => loadDetail(r.id)}>
+                  <div className="font-bold text-blue-300">{r.package}</div>
+                  <div className="text-sm">{r.v1} vs {r.v2}</div>
+                  <div className="text-xs text-gray-500">{new Date(r.date).toLocaleString()}</div>
+                </div>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setConfirmDelete(r); }}
+                  className="bg-red-600/80 hover:bg-red-500 text-sm px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity ml-2"
+                  title="Delete report"
+                >
+                  ✕
+                </button>
               </div>
             ))
           )}
@@ -404,13 +502,45 @@ function ScreenshotsPane({ setStatus }) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState({ pkg: '', version: '' });
   const [selectedImg, setSelectedImg] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(null);
 
-  useEffect(() => {
+  const fetchScreenshots = () => {
+    setLoading(true);
     api.getScreenshots()
       .then(setScreenshots)
       .catch((err) => setStatus(`Error loading screenshots: ${err.message}`))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    fetchScreenshots();
   }, [setStatus]);
+
+  const handleDelete = async (id) => {
+    try {
+      await api.deleteScreenshot(id);
+      setStatus('Screenshot deleted.');
+      setScreenshots((prev) => prev.filter((s) => s.id !== id));
+      if (selectedImg?.id === id) setSelectedImg(null);
+    } catch (err) {
+      setStatus(`Error deleting screenshot: ${err.message}`);
+    } finally {
+      setConfirmDelete(null);
+    }
+  };
+
+  const handleBulkDelete = async (pkg, version) => {
+    try {
+      const result = await api.deleteScreenshotsBulk(pkg, version);
+      setStatus(`Deleted ${result.count} screenshot(s).`);
+      fetchScreenshots();
+    } catch (err) {
+      setStatus(`Error deleting screenshots: ${err.message}`);
+    } finally {
+      setConfirmBulkDelete(null);
+    }
+  };
 
   const filtered = screenshots.filter((s) => {
     const matchPkg = !filter.pkg || s.package.toLowerCase().includes(filter.pkg.toLowerCase());
@@ -421,13 +551,28 @@ function ScreenshotsPane({ setStatus }) {
   // Group screenshots by package + version
   const grouped = filtered.reduce((acc, s) => {
     const key = `${s.package} — v${s.version}`;
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(s);
+    if (!acc[key]) acc[key] = { items: [], package: s.package, version: s.version };
+    acc[key].items.push(s);
     return acc;
   }, {});
 
   return (
     <div className="h-full flex flex-col gap-6">
+      {confirmDelete && (
+        <ConfirmDialog
+          message="Delete this screenshot?"
+          onConfirm={() => handleDelete(confirmDelete.id)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
+      {confirmBulkDelete && (
+        <ConfirmDialog
+          message={`Delete all screenshots for ${confirmBulkDelete.package} v${confirmBulkDelete.version}?`}
+          onConfirm={() => handleBulkDelete(confirmBulkDelete.package, confirmBulkDelete.version)}
+          onCancel={() => setConfirmBulkDelete(null)}
+        />
+      )}
+
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold">Screenshots</h2>
         <span className="text-sm text-gray-400">
@@ -449,6 +594,12 @@ function ScreenshotsPane({ setStatus }) {
           onChange={(e) => setFilter({ ...filter, version: e.target.value })}
           className="w-48 bg-gray-700 border border-gray-600 rounded px-3 py-2"
         />
+        <button
+          onClick={fetchScreenshots}
+          className="bg-gray-600 hover:bg-gray-500 px-4 py-2 rounded text-sm"
+        >
+          Refresh
+        </button>
       </div>
 
       {/* Screenshot Grid */}
@@ -458,30 +609,46 @@ function ScreenshotsPane({ setStatus }) {
         ) : Object.keys(grouped).length === 0 ? (
           <div className="text-gray-500 text-center py-8">No screenshots found</div>
         ) : (
-          Object.entries(grouped).map(([group, items]) => (
+          Object.entries(grouped).map(([group, { items, package: pkg, version }]) => (
             <div key={group} className="mb-8">
-              <h3 className="text-lg font-semibold text-blue-300 mb-3 border-b border-gray-700 pb-2">
-                {group}
-              </h3>
+              <div className="flex items-center justify-between mb-3 border-b border-gray-700 pb-2">
+                <h3 className="text-lg font-semibold text-blue-300">
+                  {group}
+                </h3>
+                <button
+                  onClick={() => setConfirmBulkDelete({ package: pkg, version })}
+                  className="text-xs bg-red-600/80 hover:bg-red-500 px-3 py-1 rounded"
+                >
+                  Delete Group ({items.length})
+                </button>
+              </div>
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                 {items.map((s) => (
                   <div
                     key={s.id}
-                    onClick={() => setSelectedImg(s)}
-                    className="cursor-pointer bg-gray-800 rounded-lg border border-gray-700 hover:border-blue-500 overflow-hidden transition-colors"
+                    className="relative group cursor-pointer bg-gray-800 rounded-lg border border-gray-700 hover:border-blue-500 overflow-hidden transition-colors"
                   >
-                    <img
-                      src={api.getScreenshotUrl(s.id)}
-                      alt={`${s.package} v${s.version}`}
-                      className="w-full h-48 object-contain bg-black"
-                      loading="lazy"
-                    />
-                    <div className="p-2">
-                      <div className="text-xs text-gray-400 truncate">{s.image_hash}</div>
-                      <div className="text-xs text-gray-500">
-                        {new Date(s.date).toLocaleString()}
+                    <div onClick={() => setSelectedImg(s)}>
+                      <img
+                        src={api.getScreenshotUrl(s.id)}
+                        alt={`${s.package} v${s.version}`}
+                        className="w-full h-48 object-contain bg-black"
+                        loading="lazy"
+                      />
+                      <div className="p-2">
+                        <div className="text-xs text-gray-400 truncate">{s.image_hash}</div>
+                        <div className="text-xs text-gray-500">
+                          {new Date(s.date).toLocaleString()}
+                        </div>
                       </div>
                     </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setConfirmDelete(s); }}
+                      className="absolute top-2 right-2 bg-red-600/90 hover:bg-red-500 text-white text-xs w-6 h-6 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                      title="Delete screenshot"
+                    >
+                      ✕
+                    </button>
                   </div>
                 ))}
               </div>
@@ -505,12 +672,20 @@ function ScreenshotsPane({ setStatus }) {
                 <span className="font-bold text-blue-300">{selectedImg.package}</span>
                 <span className="text-gray-400 ml-2">v{selectedImg.version}</span>
               </div>
-              <button
-                onClick={() => setSelectedImg(null)}
-                className="text-gray-400 hover:text-white text-xl px-2"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => { setConfirmDelete(selectedImg); }}
+                  className="text-red-400 hover:text-red-300 text-sm px-3 py-1 border border-red-600/50 rounded hover:bg-red-600/20"
+                >
+                  Delete
+                </button>
+                <button
+                  onClick={() => setSelectedImg(null)}
+                  className="text-gray-400 hover:text-white text-xl px-2"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             <img
               src={api.getScreenshotUrl(selectedImg.id)}
