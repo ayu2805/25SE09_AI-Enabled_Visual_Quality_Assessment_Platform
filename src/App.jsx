@@ -290,6 +290,7 @@ function ComparePane({ setStatus }) {
   const [loading, setLoading] = useState(false);
   const [availableData, setAvailableData] = useState([]);
   const [dataLoading, setDataLoading] = useState(true);
+  const [mismatchWarning, setMismatchWarning] = useState(null);
 
   useEffect(() => {
     api.getAvailableData()
@@ -298,7 +299,7 @@ function ComparePane({ setStatus }) {
       .finally(() => setDataLoading(false));
   }, [setStatus]);
 
-  const runCompare = async () => {
+  const executeCompare = async () => {
     setLoading(true);
     try {
       await api.startCompare(form.pkg, form.v1, form.v2);
@@ -310,6 +311,49 @@ function ComparePane({ setStatus }) {
     }
   };
 
+  const runCompare = async () => {
+    if (!form.pkg || !form.v1 || !form.v2) {
+      setStatus('Please fill in package and both version fields.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const [count1, count2] = await Promise.all([
+        api.getScreenshotCount(form.pkg, form.v1),
+        api.getScreenshotCount(form.pkg, form.v2),
+      ]);
+
+      if (count1.count === 0 || count2.count === 0) {
+        setStatus(
+          `No screenshots found for ${count1.count === 0 ? form.v1 : form.v2}. ` +
+          `Cannot run comparison.`
+        );
+        setLoading(false);
+        return;
+      }
+
+      if (count1.count !== count2.count) {
+        setMismatchWarning({
+          v1Count: count1.count,
+          v2Count: count2.count,
+        });
+        setLoading(false);
+        return;
+      }
+
+      await executeCompare();
+    } catch (err) {
+      setStatus(`Error: ${err.message}`);
+      setLoading(false);
+    }
+  };
+
+  const handleMismatchCancel = () => {
+    setMismatchWarning(null);
+    setStatus('Comparison cancelled.');
+  };
+
   const grouped = availableData.reduce((acc, item) => {
     if (!acc[item.package]) acc[item.package] = [];
     acc[item.package].push(item.version);
@@ -318,6 +362,44 @@ function ComparePane({ setStatus }) {
 
   return (
     <div className="h-full flex gap-6">
+      {/* Mismatch Warning Dialog */}
+      {mismatchWarning && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+          <div className="bg-gray-800 border border-red-500 rounded-lg p-6 max-w-md w-full mx-4">
+            <div className="flex items-start gap-3 mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-red-400">Screenshot Count Mismatch</h3>
+                <p className="text-gray-300 text-sm mt-2">
+                  The two versions have a different number of screenshots:
+                </p>
+                <div className="mt-3 space-y-1 text-sm">
+                  <div className="flex justify-between bg-gray-700/50 rounded px-3 py-2">
+                    <span className="text-gray-400">Version {form.v1}:</span>
+                    <span className="font-bold text-blue-300">{mismatchWarning.v1Count} screenshot{mismatchWarning.v1Count !== 1 ? 's' : ''}</span>
+                  </div>
+                  <div className="flex justify-between bg-gray-700/50 rounded px-3 py-2">
+                    <span className="text-gray-400">Version {form.v2}:</span>
+                    <span className="font-bold text-blue-300">{mismatchWarning.v2Count} screenshot{mismatchWarning.v2Count !== 1 ? 's' : ''}</span>
+                  </div>
+                </div>
+                <p className="text-gray-400 text-xs mt-3">
+                  Delete unwanted screenshot{Math.abs(mismatchWarning.v1Count - mismatchWarning.v2Count) !== 1 ? 's' : ''} from
+                  version {mismatchWarning.v1Count > mismatchWarning.v2Count ? form.v1 : form.v2} and try again.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={handleMismatchCancel}
+                className="px-4 py-2 bg-gray-600 hover:bg-gray-500 rounded text-sm"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Left side: Compare Form */}
       <div className="max-w-md space-y-6">
         <h2 className="text-2xl font-bold">Visual Comparison</h2>

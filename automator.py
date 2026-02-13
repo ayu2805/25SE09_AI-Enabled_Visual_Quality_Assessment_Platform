@@ -654,6 +654,18 @@ def get_available_data():
         return []
     return [{"package": r[0], "version": r[1]} for r in rows]
 
+@app.get("/screenshot-count")
+def get_screenshot_count(package: str, version: str):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT COUNT(*) FROM screenshots WHERE package = %s AND version = %s",
+            (package, version)
+        )
+        count = cur.fetchone()[0]
+        cur.close()
+    return {"package": package, "version": version, "count": count}
+
 @app.get("/screenshots/{screenshot_id}")
 def get_screenshot_image(screenshot_id: int):
     with db_connection() as conn:

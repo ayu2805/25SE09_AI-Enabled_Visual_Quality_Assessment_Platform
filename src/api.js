@@ -75,6 +75,19 @@ export const api = {
   getAvailableData: () =>
     request(`${API_URL}/available-data`),
 
+  getScreenshotCount: (pkg, version) =>
+    request(`${API_URL}/screenshot-count?package=${encodeURIComponent(pkg)}&version=${encodeURIComponent(version)}`),
+
+  getReportLabels: (reportId) =>
+    request(`${API_URL}/reports/${reportId}/labels`),
+
+  saveReportLabels: (reportId, labels) =>
+    request(`${API_URL}/reports/${reportId}/labels`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ labels }),
+    }),
+
   getReportLabels: (reportId) =>
     request(`${API_URL}/reports/${reportId}/labels`),
 
