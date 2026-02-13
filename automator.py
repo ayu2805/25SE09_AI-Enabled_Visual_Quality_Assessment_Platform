@@ -32,6 +32,7 @@ DIFF_THRESHOLD = 30
 MORPH_KERNEL_SIZE = 7
 DILATE_ITERATIONS = 3
 CLOSE_ITERATIONS = 3
+IGNORE_TOP_PX = 100
 
 app = FastAPI()
 
@@ -253,11 +254,23 @@ class ChangeAnalyzer:
         contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         return contours
 
-    def describe_differences(self, img1_bytes, img2_bytes, tmp_dir="/tmp"):
+    def describe_differences(self, img1_bytes, img2_bytes, ignore_top=IGNORE_TOP_PX, tmp_dir="/tmp"):
         """Send both images to Ollama and return an LLM-generated
         description of every visual difference."""
         path1 = os.path.join(tmp_dir, "compare_v1.png")
         path2 = os.path.join(tmp_dir, "compare_v2.png")
+
+        if ignore_top > 0:
+            im1 = self.decode_image(img1_bytes)
+            im2 = self.decode_image(img2_bytes)
+            if im1 is not None:
+                im1 = im1[ignore_top:, :]
+                _, buf1 = cv2.imencode('.png', im1)
+                img1_bytes = buf1.tobytes()
+            if im2 is not None:
+                im2 = im2[ignore_top:, :]
+                _, buf2 = cv2.imencode('.png', im2)
+                img2_bytes = buf2.tobytes()
 
         with open(path1, "wb") as f:
             f.write(img1_bytes)
@@ -322,17 +335,14 @@ def compare_task(package, v1, v2, ignore_top):
             if im1 is None:
                 continue
 
-            # --- OpenCV contour-based diff detection ---
             contours = analyzer.get_diff_regions(im1, im2, ignore_top)
 
             if not contours:
                 continue
 
-            # --- Ollama LLM-based semantic description ---
-            llm_desc = analyzer.describe_differences(raw1, raw2)
+            llm_desc = analyzer.describe_differences(raw1, raw2, ignore_top=ignore_top)
             all_llm_descriptions.append(f"Screen {idx + 1}:\n{llm_desc}")
 
-            # --- Annotate the diff image ---
             annotated_img1 = im1.copy()
             annotated_img2 = im2.copy()
 
@@ -355,17 +365,16 @@ def compare_task(package, v1, v2, ignore_top):
             if res:
                 diff_artifacts.append((f"diff_screen_{idx + 1}.jpg", enc.tobytes()))
 
-        # --- Build the report ---
         report_lines = [f"Comparison: {package} ({v1} vs {v2})", "=" * 50]
 
         if all_llm_descriptions:
-            report_lines.append("\n[LLM-Detected Differences]")
+            report_lines.append("[LLM-Detected Differences]")
             for desc in all_llm_descriptions:
                 report_lines.append(desc)
         else:
-            report_lines.append("\nNo visual differences detected.")
+            report_lines.append("No visual differences detected.")
 
-        final_report = "\n".join(report_lines)
+        final_report = "\n\n".join(report_lines)
         cur.execute(
             "INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id",
             (package, v1, v2, final_report)
@@ -392,7 +401,7 @@ class CompareRequest(BaseModel):
     package: str
     v1: str
     v2: str
-    ignore_top: int = 100
+    ignore_top: int = IGNORE_TOP_PX
 
 @app.post("/record/start")
 def start_record(req: RecordRequest, background_tasks: BackgroundTasks):
