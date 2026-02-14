@@ -16,7 +16,6 @@ from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from psycopg2.extras import Json
-from collections import defaultdict
 from typing import List
 
 logging.basicConfig(level=logging.INFO)
