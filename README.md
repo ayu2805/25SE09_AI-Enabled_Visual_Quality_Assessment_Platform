@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/Python-3.8+-3776AB?logo=python)](https://www.python.org/)
 [![Vite](https://img.shields.io/badge/Build-Vite-646CFF?logo=vite)](https://vitejs.dev/)
 
-An advanced visual regression testing and change analysis platform for Android applications. It combines low-level ADB event automation with AI-driven visual comparison (BLIP & EasyOCR) to detect textual, visual, and layout changes between different versions of an app.
+An advanced visual regression testing and change analysis platform for Android applications. It combines low-level ADB event automation with AI-driven visual comparison (Ollama LLM & OpenCV) to detect visual and layout changes between different versions of an app.
 
 ---
 
@@ -17,9 +17,9 @@ An advanced visual regression testing and change analysis platform for Android a
     *   **Replay**: Execute recorded scripts to automate user journeys.
 *   **Intelligent Monitoring**: Continuously captures screenshots based on page source changes, organized by package name and version.
 *   **AI-Powered Analysis**:
-    *   **Textual Detection**: Uses **EasyOCR** to find precise changes in labels and content.
-    *   **Visual Captioning**: Employs **BLIP (Vision-Language Model)** to describe visual changes (e.g., "red button" to "blue icon").
-    *   **Structural Comparison**: Uses **SSIM** to identify layout shifts and modified regions.
+    *   **LLM-Based Visual Comparison**: Uses **Ollama** (default: `gemma3:27b`) to semantically describe all visual differences between two screenshots via multimodal vision prompting.
+    *   **Pixel-Level Diff Detection**: Employs **OpenCV** (`absdiff`, thresholding, morphological operations, and contour detection) to identify and highlight changed regions with bounding boxes.
+    *   **Side-by-Side Annotated Reports**: Generates annotated diff images with numbered change markers and LLM-generated descriptions for each screen pair.
 *   **Modern Dashboard**: A user-friendly React-based interface to manage test runs and view detailed comparison reports.
 
 ---
@@ -35,8 +35,8 @@ An advanced visual regression testing and change analysis platform for Android a
 ### Backend
 - **Core**: Python 3.8+
 - **API**: FastAPI & Uvicorn
-- **AI/ML**: PyTorch, Transformers (BLIP), EasyOCR, Scikit-Image
-- **Vision**: OpenCV, Pillow
+- **AI/ML**: Ollama (Vision LLM)
+- **Vision**: OpenCV, NumPy
 - **Automation**: Appium Python Client, Selenium, ADB
 
 ---
@@ -120,10 +120,12 @@ npm run dev
 
 ## AI Model Details
 
-The `ChangeAnalyzer` module leverages three pillars of analysis:
-1.  **SSIM (Structural Similarity Index)**: Rapidly flags regions of interest where pixels have changed.
-2.  **EasyOCR**: Extracts text from flagged regions to provide a "diff" of UI copy.
-3.  **BLIP (Bootstrapping Language-Image Pre-training)**: Generates descriptive captions for visual components, enabling semantic change detection beyond simple pixel differences.
+The `ChangeAnalyzer` module leverages two complementary pillars of analysis:
+
+1.  **OpenCV Pixel-Level Diff Detection**: Converts screenshot pairs to grayscale and computes the absolute difference (`absdiff`). A binary threshold is applied, followed by morphological dilation and closing operations to merge nearby change regions. Contour detection then extracts bounding boxes around each modified area, which are drawn on annotated side-by-side images with numbered markers.
+2.  **Ollama Vision LLM (Multimodal)**: Both screenshots are sent to a configurable Ollama vision model (default: `gemma3:27b`) with a structured prompt. The LLM examines both images and returns a detailed, numbered list of every visual difference — including approximate location and a semantic description of what changed — enabling intelligent change detection far beyond simple pixel comparisons.
+
+The combination of precise pixel-level region detection with LLM-powered semantic descriptions provides both **where** changes occurred and **what** those changes mean.
 
 ---
 
