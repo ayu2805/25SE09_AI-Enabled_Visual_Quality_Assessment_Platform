@@ -95,7 +95,6 @@ pip install -r requirements.txt
 # Setup ollama
 ollama run gemma3:27b
 ```
-> **Note**: For GPU acceleration in AI analysis, ensure you have the correct version of [PyTorch](https://pytorch.org/get-started/locally/) installed for your CUDA version.
 
 ### 3. Frontend Setup
 ```bash
