@@ -67,7 +67,7 @@ export JAVA_HOME="/path/to/java/jvm"
 export DB_HOST="localhost"
 export DB_NAME="25SE09"
 export DB_USER="your_username"
-export DB_PASSWORD="your_password"
+export DB_PASS="your_password"
 export DB_PORT="5432"
 
 # AI model selection

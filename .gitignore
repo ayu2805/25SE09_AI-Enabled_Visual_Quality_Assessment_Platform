@@ -1,4 +1,6 @@
-node_modules
-venv/
-test/
+package-lock.json
+
 dist/
+node_modules/
+test/
+venv/
