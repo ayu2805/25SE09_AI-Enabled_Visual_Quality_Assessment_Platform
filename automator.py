@@ -170,6 +170,16 @@ def monitor_task(package, activity, stop_event):
     except (subprocess.SubprocessError, ValueError) as e:
         logger.warning("Could not determine app version: %s", e)
 
+    # Fetch the latest touch events from the database
+    touch_events = []
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT events FROM touch_events ORDER BY created_at DESC LIMIT 1")
+        row = cur.fetchone()
+        cur.close()
+    if row and row[0]:
+        touch_events = row[0]
+
     options = UiAutomator2Options()
     options.platform_name = 'Android'
     options.automation_name = 'UiAutomator2'
@@ -187,10 +197,35 @@ def monitor_task(package, activity, stop_event):
         WebDriverWait(driver, 60).until(lambda d: d.current_package == package)
 
         with db_connection() as conn:
-            while not stop_event.is_set():
+            if not stop_event.is_set():
                 try:
+                    png_data = driver.get_screenshot_as_png()
+                    current_hash = hashlib.md5(png_data).hexdigest()
+                    if current_hash not in seen_hashes:
+                        cur = conn.cursor()
+                        cur.execute(
+                            "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
+                            (package, version, current_hash, psycopg2.Binary(png_data))
+                        )
+                        conn.commit()
+                        cur.close()
+                        seen_hashes.add(current_hash)
+                except Exception as e:
+                    logger.error("Initial screenshot error: %s", e)
+
+            for ev in touch_events:
+                if stop_event.is_set():
+                    break
+
+                try:
+                    if ev['type'] == 'tap':
+                        run_adb(f"shell input tap {ev['x']} {ev['y']}")
+                    else:
+                        run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
+
+                    time.sleep(REPLAY_STEP_DELAY)
+
                     if driver.current_package != package:
-                        time.sleep(MONITOR_POLL_INTERVAL)
                         continue
 
                     png_data = driver.get_screenshot_as_png()
@@ -205,8 +240,6 @@ def monitor_task(package, activity, stop_event):
                         conn.commit()
                         cur.close()
                         seen_hashes.add(current_hash)
-
-                    time.sleep(MONITOR_POLL_INTERVAL)
                 except Exception as e:
                     logger.error("Monitor loop error: %s", e)
                     break
@@ -407,7 +440,7 @@ class ChangeLabel(BaseModel):
     screen_number: int
     change_number: int
     change_text: str
-    label: str  # "bug", "expected", "needs_review"
+    label: str
 
 class SaveLabelsRequest(BaseModel):
     labels: List[ChangeLabel]
