@@ -45,13 +45,37 @@ An advanced visual regression testing and change analysis platform for Android a
 
 Before setting up, ensure you have the following installed:
 
-1.  **Python 3.8+**
-2.  **Node.js & npm**
-3.  **Android SDK**: Must have `adb` and `emulator` in your system PATH.
-4.  **Appium Server**: `npm install -g appium`
-5.  **PostgreSQL**: A running instance for storing test artifacts and metadata.
-6.  **Ollama**: To select AI models(`gemma3:27b` is used by default).
+1.  [**Python**](https://python.org/downloads)
+2.  [**Node.js & npm**](https://nodejs.org/en/download)
+3.  [**Android SDK**](#android-sdk)
+4.  [**Appium Server**](#appium-server)
+5.  [**PostgreSQL**](https://postgresql.org/download)
+6.  [**Ollama**](https://ollama.com)
 ---
+
+### Android SDK
+
+Install Android SDK either using [Android Studio](https://developer.android.com/studio) or using [Android SDK Command Line Tools](https://developer.android.com/studio#command-line-tools-only).
+
+Setup Android SDK as per Google's [instructions](https://developer.android.com/tools/sdkmanager).
+
+Install the following package for Android SDK:
+```bash
+sdkmanager --install "emulator"
+sdkmanager --install "platform-tools"
+```
+
+### Appium Server
+
+Install the following packages for appium ui automation:
+```bash
+npm install -g appium
+appium driver install uiautomator2
+
+# Run doctor checks for the "uiautomator2" driver
+appium driver doctor uiautomator2
+```
+> Note: `ffmpeg` is a necessary dependency.
 
 ## Environment Setup
 
@@ -73,7 +97,6 @@ export DB_PORT="5432"
 # AI model selection
 export OLLAMA_MODEL="your_prefered_vision_model"
 ```
-
 ---
 
 ## Installation
