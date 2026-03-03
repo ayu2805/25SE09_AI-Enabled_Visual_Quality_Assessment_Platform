@@ -57,7 +57,7 @@ Before setting up, ensure you have the following installed:
 
 Install Android SDK either using [Android Studio](https://developer.android.com/studio) or using [Android SDK Command Line Tools](https://developer.android.com/studio#command-line-tools-only).
 
-Setup Android SDK as per Google's [instructions](https://developer.android.com/tools/sdkmanager).
+Setup Android SDK Command Line Tools as per Google's [instructions](https://developer.android.com/tools/sdkmanager).
 
 Install the following package for Android SDK:
 ```bash
