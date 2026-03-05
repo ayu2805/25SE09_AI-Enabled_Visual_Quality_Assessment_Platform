@@ -45,10 +45,35 @@ Before setting up, ensure you have the following installed:
 
 1.  [**Python**](https://python.org/downloads)
 2.  [**Node.js & npm**](https://nodejs.org/en/download)
-3.  [**Maestro**](#maestro)
-4.  [**PostgreSQL**](https://postgresql.org/download)
-5.  [**Ollama**](https://ollama.com)
+3.  [**Android SDK**](#android-sdk)
+4.  [**Maestro**](#maestro)
+5.  [**PostgreSQL**](https://postgresql.org/download)
+6.  [**Ollama**](https://ollama.com)
 ---
+
+### Android SDK
+
+Install Android SDK either using [Android Studio](https://developer.android.com/studio) or using [Android SDK Command Line Tools](https://developer.android.com/studio#command-line-tools-only).
+
+Setup Android SDK Command Line Tools as per Google's [instructions](https://developer.android.com/tools/sdkmanager).
+
+Install the following package for Android SDK:
+```bash
+sdkmanager --install "platform-tools"
+```
+
+Or for a simplified installation specific to Linux distributions, install the following packages:
+```bash
+# For Arch Linux
+sudo pacman -Syu android-tools
+
+# For RHEL/Fedora
+sudo dnf update -y && sudo dnf install -y android-tools
+
+# For Debian/Ubuntu
+sudo apt update -y && sudo apt upgrade -y
+sudo apt install -y google-android-platform-tools-installer
+```
 
 ### Maestro
 
@@ -68,7 +93,8 @@ Set the following environment variables for database connectivity:
 
 ### macOS / Linux
 ```bash
-# Java
+# Android & Java
+export ANDROID_HOME="/path/to/android-sdk/"
 export JAVA_HOME="/path/to/java/jvm"
 
 # Database Configuration
