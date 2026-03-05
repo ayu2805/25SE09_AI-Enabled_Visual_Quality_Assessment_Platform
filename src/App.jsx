@@ -26,7 +26,7 @@ function ConfirmDialog({ message, onConfirm, onCancel }) {
 }
 
 function App() {
-  const [activeTab, setActiveTab] = useState('record');
+  const [activeTab, setActiveTab] = useState('monitor');
   const [status, setStatus] = useState('');
 
   return (
@@ -34,7 +34,7 @@ function App() {
       <div className="w-64 bg-gray-800 p-4 border-r border-gray-700">
         <h1 className="text-xl font-bold mb-8 text-blue-400">25SE09</h1>
         <nav className="space-y-2">
-          {['record', 'monitor', 'compare', 'reports', 'screenshots'].map((tab) => (
+          {['monitor', 'compare', 'reports', 'screenshots'].map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -52,7 +52,6 @@ function App() {
       </div>
 
       <div className="flex-1 p-8 overflow-auto">
-        {activeTab === 'record' && <RecordPane setStatus={setStatus} />}
         {activeTab === 'monitor' && <MonitorPane setStatus={setStatus} />}
         {activeTab === 'compare' && <ComparePane setStatus={setStatus} />}
         {activeTab === 'reports' && <ReportsPane setStatus={setStatus} />}
@@ -62,36 +61,109 @@ function App() {
   );
 }
 
-function RecordPane({ setStatus }) {
-  const [testName, setTestName] = useState('');
+function MonitorPane({ setStatus }) {
+  const [flowName, setFlowName] = useState('default_flow');
+  const [yamlContent, setYamlContent] = useState('');
+  const [selectedFlowId, setSelectedFlowId] = useState(null);
+  const [flows, setFlows] = useState([]);
+  const [flowsLoading, setFlowsLoading] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [recordings, setRecordings] = useState([]);
-  const [recordingsLoading, setRecordingsLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
 
-  const getEffectiveName = () => testName.trim() || 'default_test';
+  const extractAppId = (content) => {
+    const match = content.match(/^\s*appId\s*:\s*(\S+)/m);
+    return match ? match[1] : null;
+  };
 
-  const fetchRecordings = async () => {
+  const detectedAppId = extractAppId(yamlContent);
+
+  const fetchFlows = async () => {
     try {
-      const data = await api.getRecordings();
-      setRecordings(data);
+      const data = await api.getFlows();
+      setFlows(data);
     } catch (err) {
-      setStatus(`Error loading recordings: ${err.message}`);
+      setStatus(`Error loading flows: ${err.message}`);
     } finally {
-      setRecordingsLoading(false);
+      setFlowsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchRecordings();
+    fetchFlows();
   }, []);
 
-  const handleStart = async () => {
-    const name = getEffectiveName();
+  const handleNewFlow = () => {
+    setSelectedFlowId(null);
+    setFlowName('default_flow');
+    setYamlContent('');
+  };
+
+  const handleSelectFlow = (flow) => {
+    setSelectedFlowId(flow.id);
+    setFlowName(flow.name);
+    setYamlContent(flow.content);
+  };
+
+  const handleSaveFlow = async () => {
+    if (!flowName.trim()) {
+      setStatus('Please enter a flow name.');
+      return;
+    }
+    if (!yamlContent.trim()) {
+      setStatus('YAML content cannot be empty.');
+      return;
+    }
+    if (!detectedAppId) {
+      setStatus('YAML must contain an appId line (e.g. appId: com.example.app)');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (selectedFlowId) {
+        await api.updateFlow(selectedFlowId, flowName.trim(), yamlContent);
+        setStatus(`Flow "${flowName.trim()}" updated.`);
+      } else {
+        const result = await api.createFlow(flowName.trim(), yamlContent);
+        setSelectedFlowId(result.id);
+        setStatus(`Flow "${flowName.trim()}" saved.`);
+      }
+      fetchFlows();
+    } catch (err) {
+      setStatus(`Error saving flow: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteFlow = async (id) => {
+    try {
+      await api.deleteFlow(id);
+      setStatus('Flow deleted.');
+      setFlows((prev) => prev.filter((f) => f.id !== id));
+      if (selectedFlowId === id) {
+        handleNewFlow();
+      }
+    } catch (err) {
+      setStatus(`Error deleting flow: ${err.message}`);
+    } finally {
+      setConfirmDelete(null);
+    }
+  };
+
+  const handleRunFlow = async () => {
+    if (!selectedFlowId) {
+      setStatus('Please save the flow first before running.');
+      return;
+    }
+    if (!detectedAppId) {
+      setStatus('YAML must contain an appId line (e.g. appId: com.example.app)');
+      return;
+    }
     setLoading(true);
     try {
-      await api.startRecord(name);
-      setStatus(`Recording ${name}...`);
+      const result = await api.startMonitor(selectedFlowId);
+      setStatus(`Running Maestro flow "${flowName}" for ${result.package}...`);
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {
@@ -102,38 +174,12 @@ function RecordPane({ setStatus }) {
   const handleStop = async () => {
     setLoading(true);
     try {
-      await api.stopRecord();
-      setStatus('Recording saved.');
-      fetchRecordings();
+      await api.stopMonitor();
+      setStatus('Monitoring stopped.');
     } catch (err) {
       setStatus(`Error: ${err.message}`);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleReplay = async (name) => {
-    const nameToUse = name || getEffectiveName();
-    setLoading(true);
-    try {
-      await api.startReplay(nameToUse);
-      setStatus(`Replaying ${nameToUse}...`);
-    } catch (err) {
-      setStatus(`Error: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDelete = async (id) => {
-    try {
-      await api.deleteRecording(id);
-      setStatus('Recording deleted.');
-      setRecordings((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      setStatus(`Error deleting: ${err.message}`);
-    } finally {
-      setConfirmDelete(null);
     }
   };
 
@@ -141,144 +187,129 @@ function RecordPane({ setStatus }) {
     <div className="h-full flex gap-6">
       {confirmDelete && (
         <ConfirmDialog
-          message={`Delete recording "${confirmDelete.name}"?`}
-          onConfirm={() => handleDelete(confirmDelete.id)}
+          message={`Delete flow "${confirmDelete.name}"?`}
+          onConfirm={() => handleDeleteFlow(confirmDelete.id)}
           onCancel={() => setConfirmDelete(null)}
         />
       )}
 
-      {/* Left side: Controls */}
-      <div className="w-1/3 space-y-6">
-        <h2 className="text-2xl font-bold">Record & Replay</h2>
-        <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
-          <div>
-            <label className="block text-sm mb-2">
-              Test Name <span className="text-gray-500">(defaults to &quot;default_test&quot;)</span>
-            </label>
-            <input
-              value={testName}
-              onChange={(e) => setTestName(e.target.value)}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 outline-none focus:border-blue-500"
-              placeholder="default_test"
-            />
+      <div className="flex-1 flex flex-col gap-4 min-w-0">
+        <h2 className="text-2xl font-bold">Maestro Monitor</h2>
+        <div className="space-y-3 bg-gray-800 p-4 rounded-lg">
+          <div className="flex items-center gap-4 text-sm">
+            <span className="text-gray-400">Detected appId:</span>
+            {detectedAppId ? (
+              <span className="text-green-400 font-mono">{detectedAppId}</span>
+            ) : (
+              <span className="text-yellow-500 italic">None — add an appId line to your YAML</span>
+            )}
+          </div>
+          <div className="text-xs text-gray-500">
+            Version is auto-detected from the connected device when the flow runs.
           </div>
           <div className="flex gap-4">
-            <button onClick={handleStart} disabled={loading} className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 py-2 rounded">
-              {loading ? '...' : 'Record'}
+            <button
+              onClick={handleRunFlow}
+              disabled={loading || !selectedFlowId || !detectedAppId}
+              className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 py-2 rounded"
+            >
+              {loading ? '...' : `Run Flow${selectedFlowId && flowName ? ` "${flowName}"` : ''}`}
             </button>
-            <button onClick={handleStop} disabled={loading} className="flex-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 py-2 rounded">
+            <button
+              onClick={handleStop}
+              disabled={loading}
+              className="flex-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 py-2 rounded"
+            >
               Stop
             </button>
           </div>
-          <button onClick={() => handleReplay()} disabled={loading} className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 py-2 rounded">
-            {loading ? '...' : 'Replay'}
-          </button>
+        </div>
+
+        <div className="flex-1 flex flex-col bg-gray-800 rounded-lg overflow-hidden">
+          <div className="flex items-center gap-3 p-3 bg-gray-700">
+            <input
+              value={flowName}
+              onChange={(e) => setFlowName(e.target.value)}
+              className="flex-1 bg-gray-600 border border-gray-500 rounded px-3 py-1.5 text-sm outline-none focus:border-blue-500"
+              placeholder="Flow name (e.g. login_flow)"
+            />
+            <button
+              onClick={handleSaveFlow}
+              disabled={saving}
+              className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm px-4 py-1.5 rounded"
+            >
+              {saving ? '...' : selectedFlowId ? 'Update' : 'Save'}
+            </button>
+            {selectedFlowId && (
+              <button
+                onClick={handleNewFlow}
+                className="bg-gray-600 hover:bg-gray-500 text-sm px-4 py-1.5 rounded"
+                title="New flow"
+              >
+                + New
+              </button>
+            )}
+          </div>
+          <textarea
+            value={yamlContent}
+            onChange={(e) => setYamlContent(e.target.value)}
+            className="flex-1 bg-gray-950 text-gray-200 p-4 font-mono text-sm outline-none resize-none"
+            placeholder={`# Write your Maestro YAML flow here\nappId: com.example.app\n---\n- launchApp\n- tapOn: "Login"\n- takeScreenshot: login_screen`}
+            spellCheck={false}
+          />
         </div>
       </div>
 
-      {/* Right side: Saved Recordings panel */}
-      <div className="flex-1 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
+      <div className="w-72 bg-gray-800 rounded-lg overflow-hidden flex flex-col flex-shrink-0">
         <div className="p-4 bg-gray-700 font-bold flex items-center justify-between">
-          <span>Saved Recordings</span>
+          <span>Saved Flows</span>
           <button
-            onClick={fetchRecordings}
+            onClick={fetchFlows}
             className="text-xs bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded"
           >
             Refresh
           </button>
         </div>
         <div className="flex-1 overflow-auto p-2 space-y-2">
-          {recordingsLoading ? (
+          {flowsLoading ? (
             <div className="p-3 text-gray-500 text-center">Loading...</div>
-          ) : recordings.length === 0 ? (
-            <div className="p-3 text-gray-500 text-center">No recordings yet</div>
+          ) : flows.length === 0 ? (
+            <div className="p-3 text-gray-500 text-center text-sm">
+              No saved flows yet.<br />Write YAML and click Save.
+            </div>
           ) : (
-            recordings.map((r) => (
-              <div
-                key={r.id}
-                className="p-3 bg-gray-700/50 hover:bg-gray-600 rounded border border-gray-600 flex items-center justify-between"
-              >
-                <div>
-                  <div className="font-bold text-blue-300">{r.name}</div>
-                  <div className="text-sm text-gray-400">
-                    {r.event_count} event{r.event_count !== 1 ? 's' : ''}
+            flows.map((f) => {
+              const flowAppId = extractAppId(f.content);
+              return (
+                <div
+                  key={f.id}
+                  className={`p-3 rounded border flex items-center justify-between group cursor-pointer transition-colors ${
+                    selectedFlowId === f.id
+                      ? 'bg-blue-600/20 border-blue-500'
+                      : 'bg-gray-700/50 border-gray-600 hover:bg-gray-600'
+                  }`}
+                  onClick={() => handleSelectFlow(f)}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-blue-300 truncate">{f.name}</div>
+                    {flowAppId && (
+                      <div className="text-xs text-gray-400 font-mono truncate">{flowAppId}</div>
+                    )}
+                    <div className="text-xs text-gray-500">
+                      {new Date(f.date).toLocaleString()}
+                    </div>
                   </div>
-                  <div className="text-xs text-gray-500">
-                    {new Date(r.date).toLocaleString()}
-                  </div>
-                </div>
-                <div className="flex gap-2">
                   <button
-                    onClick={() => handleReplay(r.name)}
-                    disabled={loading}
-                    className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm px-4 py-1.5 rounded"
-                  >
-                    Replay
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(r)}
-                    className="bg-red-600/80 hover:bg-red-500 text-sm px-3 py-1.5 rounded"
-                    title="Delete recording"
+                    onClick={(e) => { e.stopPropagation(); setConfirmDelete(f); }}
+                    className="bg-red-600/80 hover:bg-red-500 text-sm px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity ml-2 flex-shrink-0"
+                    title="Delete flow"
                   >
                     ✕
                   </button>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function MonitorPane({ setStatus }) {
-  const [pkg, setPkg] = useState('');
-  const [act, setAct] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const toggleMonitor = async (start) => {
-    if (start && (!pkg || !act)) {
-      setStatus('Fill in both package and activity fields');
-      return;
-    }
-    setLoading(true);
-    try {
-      if (start) {
-        await api.startMonitor(pkg, act);
-        setStatus(`Monitoring ${pkg}...`);
-      } else {
-        await api.stopMonitor();
-        setStatus('Monitoring stopped.');
-      }
-    } catch (err) {
-      setStatus(`Error: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-2xl font-bold">Live Monitor</h2>
-      <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
-        <input 
-          value={pkg} onChange={(e) => setPkg(e.target.value)}
-          className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-          placeholder="Package (com.example.app)"
-        />
-        <input 
-          value={act} onChange={(e) => setAct(e.target.value)}
-          className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-          placeholder="Activity (.MainActivity)"
-        />
-        <div className="flex gap-4">
-          <button onClick={() => toggleMonitor(true)} disabled={loading} className="flex-1 bg-green-600 disabled:opacity-50 py-2 rounded">
-            {loading ? '...' : 'Start'}
-          </button>
-          <button onClick={() => toggleMonitor(false)} disabled={loading} className="flex-1 bg-red-600 disabled:opacity-50 py-2 rounded">
-            Stop
-          </button>
         </div>
       </div>
     </div>
@@ -313,7 +344,12 @@ function ComparePane({ setStatus }) {
 
   const runCompare = async () => {
     if (!form.pkg || !form.v1 || !form.v2) {
-      setStatus('Please fill in package and both version fields.');
+      setStatus('Please select a package and both versions.');
+      return;
+    }
+
+    if (form.v1 === form.v2) {
+      setStatus('Please select two different versions to compare.');
       return;
     }
 
@@ -354,6 +390,11 @@ function ComparePane({ setStatus }) {
     setStatus('Comparison cancelled.');
   };
 
+  const packages = [...new Set(availableData.map((d) => d.package))];
+  const versionsForPkg = availableData
+    .filter((d) => d.package === form.pkg)
+    .map((d) => d.version);
+
   const grouped = availableData.reduce((acc, item) => {
     if (!acc[item.package]) acc[item.package] = [];
     acc[item.package].push(item.version);
@@ -362,7 +403,6 @@ function ComparePane({ setStatus }) {
 
   return (
     <div className="h-full flex gap-6">
-      {/* Mismatch Warning Dialog */}
       {mismatchWarning && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
           <div className="bg-gray-800 border border-red-500 rounded-lg p-6 max-w-md w-full mx-4">
@@ -400,34 +440,71 @@ function ComparePane({ setStatus }) {
         </div>
       )}
 
-      {/* Left side: Compare Form */}
-      <div className="max-w-md space-y-6">
+      <div className="w-125 space-y-6">
         <h2 className="text-2xl font-bold">Visual Comparison</h2>
         <div className="space-y-4 bg-gray-800 p-6 rounded-lg">
-          <input 
-            placeholder="Package" 
-            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-            onChange={(e) => setForm({...form, pkg: e.target.value})}
-          />
-          <div className="flex gap-4">
-            <input 
-              placeholder="Version 1 (e.g. 1.0.0)" 
-              className="w-1/2 bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              onChange={(e) => setForm({...form, v1: e.target.value})}
-            />
-            <input 
-              placeholder="Version 2 (e.g. 1.1.0)" 
-              className="w-1/2 bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              onChange={(e) => setForm({...form, v2: e.target.value})}
-            />
-          </div>
-          <button onClick={runCompare} disabled={loading} className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-2 rounded">
-            {loading ? 'Analyzing...' : 'Run Analysis'}
-          </button>
+          {dataLoading ? (
+            <div className="text-gray-500 text-center py-4">Loading available data...</div>
+          ) : packages.length === 0 ? (
+            <div className="text-gray-500 text-center py-4">
+              No screenshot data available yet.<br />
+              <span className="text-xs">Run a Maestro flow first to capture screenshots.</span>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="block text-sm mb-2">Package</label>
+                <select
+                  value={form.pkg}
+                  onChange={(e) => setForm({ pkg: e.target.value, v1: '', v2: '' })}
+                  className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 outline-none focus:border-blue-500"
+                >
+                  <option value="">Select a package...</option>
+                  {packages.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </div>
+              {form.pkg && (
+                <>
+                  <div className="flex gap-4">
+                    <div className="flex-1">
+                      <label className="block text-sm mb-2">Version 1</label>
+                      <select
+                        value={form.v1}
+                        onChange={(e) => setForm({ ...form, v1: e.target.value })}
+                        className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 outline-none focus:border-blue-500"
+                      >
+                        <option value="">Select version...</option>
+                        {versionsForPkg.map((v) => (
+                          <option key={v} value={v}>{v}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex-1">
+                      <label className="block text-sm mb-2">Version 2</label>
+                      <select
+                        value={form.v2}
+                        onChange={(e) => setForm({ ...form, v2: e.target.value })}
+                        className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 outline-none focus:border-blue-500"
+                      >
+                        <option value="">Select version...</option>
+                        {versionsForPkg.filter((v) => v !== form.v1).map((v) => (
+                          <option key={v} value={v}>{v}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <button onClick={runCompare} disabled={loading || !form.v1 || !form.v2} className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 py-2 rounded">
+                    {loading ? 'Analyzing...' : 'Run Analysis'}
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
 
-      {/* Right side: Available Data Panel */}
       <div className="flex-1 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
         <div className="p-4 bg-gray-700 font-bold">Available Data</div>
         <div className="flex-1 overflow-auto p-4">
@@ -627,7 +704,6 @@ function ReportsPane({ setStatus }) {
         />
       )}
 
-      {/* Left: History list */}
       <div className="w-1/3 bg-gray-800 rounded-lg overflow-hidden flex flex-col">
         <div className="p-4 bg-gray-700 font-bold flex items-center justify-between">
           <span>History</span>
@@ -667,11 +743,9 @@ function ReportsPane({ setStatus }) {
         </div>
       </div>
 
-      {/* Right: Report detail + Review panel */}
       <div className="flex-1 bg-gray-800 rounded-lg p-6 overflow-auto">
         {selected ? (
           <div className="space-y-6">
-            {/* ===== Collapsible Full Report Section ===== */}
             <div className="border border-gray-600 rounded-lg overflow-hidden">
               <button
                 onClick={() => setReportExpanded(!reportExpanded)}
@@ -694,7 +768,6 @@ function ReportsPane({ setStatus }) {
               )}
             </div>
 
-            {/* ===== Review Panel: Label Changes ===== */}
             {parsedChanges.length > 0 && (
               <div className="border border-gray-600 rounded-lg overflow-hidden">
                 <div className="p-4 bg-gray-700 flex items-center justify-between">
@@ -705,7 +778,6 @@ function ReportsPane({ setStatus }) {
                     </p>
                   </div>
                   <div className="flex items-center gap-4">
-                    {/* Summary badges */}
                     <div className="flex gap-2 text-xs">
                       <span className="bg-red-600/30 text-red-300 px-2 py-1 rounded">
                         🐛 {labelCounts.bug || 0}
@@ -730,7 +802,6 @@ function ReportsPane({ setStatus }) {
                 <div className="p-4 space-y-4">
                   {Object.entries(changesByScreen).map(([screenNum, changes]) => (
                     <div key={screenNum} className="border border-gray-600 rounded-lg overflow-hidden">
-                      {/* Screen header - collapsible */}
                       <button
                         onClick={() => toggleScreen(screenNum)}
                         className="w-full flex items-center justify-between p-3 bg-gray-700/50 hover:bg-gray-600/50 transition-colors"
@@ -740,7 +811,6 @@ function ReportsPane({ setStatus }) {
                           <span className="text-xs text-gray-400">
                             {changes.length} change{changes.length !== 1 ? 's' : ''}
                           </span>
-                          {/* Mini summary per screen */}
                           <div className="flex gap-1 text-xs">
                             {(() => {
                               const screenCounts = changes.reduce((acc, c) => {
@@ -761,7 +831,6 @@ function ReportsPane({ setStatus }) {
                         <span className="text-sm">{collapsedScreens[screenNum] ? '▶' : '▼'}</span>
                       </button>
 
-                      {/* Change items */}
                       {!collapsedScreens[screenNum] && (
                         <div className="divide-y divide-gray-700">
                           {changes.map((c) => {
@@ -773,15 +842,10 @@ function ReportsPane({ setStatus }) {
                                 key={key}
                                 className={`p-3 flex items-start gap-3 border-l-4 ${style.borderColor} bg-gray-800/50`}
                               >
-                                {/* Change number */}
                                 <span className="text-xs text-gray-500 font-mono mt-1 min-w-[2rem]">
                                   #{c.number}
                                 </span>
-
-                                {/* Change description */}
                                 <p className="flex-1 text-sm text-gray-300">{c.text}</p>
-
-                                {/* Label buttons */}
                                 <div className="flex gap-1 flex-shrink-0">
                                   {LABEL_OPTIONS.map((opt) => (
                                     <button
@@ -809,7 +873,6 @@ function ReportsPane({ setStatus }) {
               </div>
             )}
 
-            {/* ===== Diff Artifacts ===== */}
             <div>
               <h4 className="font-bold mb-2">Approximate Diff Artifacts</h4>
               <div className="grid grid-cols-2 gap-4">
@@ -883,7 +946,6 @@ function ScreenshotsPane({ setStatus }) {
     return matchPkg && matchVer;
   });
 
-  // Group screenshots by package + version
   const grouped = filtered.reduce((acc, s) => {
     const key = `${s.package} — ${s.version}`;
     if (!acc[key]) acc[key] = { items: [], package: s.package, version: s.version };
@@ -915,7 +977,6 @@ function ScreenshotsPane({ setStatus }) {
         </span>
       </div>
 
-      {/* Filters */}
       <div className="flex gap-4">
         <input
           placeholder="Filter by package..."
@@ -937,7 +998,6 @@ function ScreenshotsPane({ setStatus }) {
         </button>
       </div>
 
-      {/* Screenshot Grid */}
       <div className="flex-1 overflow-auto">
         {loading ? (
           <div className="text-gray-500 text-center py-8">Loading...</div>
@@ -992,7 +1052,6 @@ function ScreenshotsPane({ setStatus }) {
         )}
       </div>
 
-      {/* Lightbox Modal */}
       {selectedImg && (
         <div
           className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"

@@ -7,30 +7,34 @@ async function request(url, options = {}) {
 }
 
 export const api = {
-  startRecord: (name) =>
-    request(`${API_URL}/record/start`, {
+  createFlow: (name, content) =>
+    request(`${API_URL}/flows`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, content }),
     }),
 
-  stopRecord: () =>
-    request(`${API_URL}/record/stop`, { method: "POST" }),
+  getFlows: () =>
+    request(`${API_URL}/flows`),
 
-  startReplay: (name) =>
-    request(`${API_URL}/replay/${name}`, { method: "POST" }),
+  getFlow: (id) =>
+    request(`${API_URL}/flows/${id}`),
 
-  getRecordings: () =>
-    request(`${API_URL}/recordings`),
+  updateFlow: (id, name, content) =>
+    request(`${API_URL}/flows/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, content }),
+    }),
 
-  deleteRecording: (id) =>
-    request(`${API_URL}/recordings/${id}`, { method: "DELETE" }),
+  deleteFlow: (id) =>
+    request(`${API_URL}/flows/${id}`, { method: "DELETE" }),
 
-  startMonitor: (packageName, activity) =>
+  startMonitor: (flowId) =>
     request(`${API_URL}/monitor/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ package: packageName, activity }),
+      body: JSON.stringify({ flow_id: flowId }),
     }),
 
   stopMonitor: () =>
@@ -77,16 +81,6 @@ export const api = {
 
   getScreenshotCount: (pkg, version) =>
     request(`${API_URL}/screenshot-count?package=${encodeURIComponent(pkg)}&version=${encodeURIComponent(version)}`),
-
-  getReportLabels: (reportId) =>
-    request(`${API_URL}/reports/${reportId}/labels`),
-
-  saveReportLabels: (reportId, labels) =>
-    request(`${API_URL}/reports/${reportId}/labels`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ labels }),
-    }),
 
   getReportLabels: (reportId) =>
     request(`${API_URL}/reports/${reportId}/labels`),

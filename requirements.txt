@@ -1,10 +1,8 @@
-Appium-Python-Client
 fastapi
 numpy
 ollama
 opencv-python
 psycopg2-binary
 pydantic
-selenium
 typing-extensions
 uvicorn[standard]

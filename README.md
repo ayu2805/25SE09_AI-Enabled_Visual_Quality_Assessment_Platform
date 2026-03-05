@@ -6,16 +6,14 @@
 [![Python](https://img.shields.io/badge/Python-3.8+-3776AB?logo=python)](https://www.python.org/)
 [![Vite](https://img.shields.io/badge/Build-Vite-646CFF?logo=vite)](https://vitejs.dev/)
 
-An advanced visual regression testing and change analysis platform for Android applications. It combines low-level ADB event automation with AI-driven visual comparison (Ollama LLM & OpenCV) to detect visual and layout changes between different versions of an app.
+An advanced visual regression testing and change analysis platform for Android applications. It uses Maestro for UI flow automation and screenshot capture, combined with AI-driven visual comparison (Ollama LLM & OpenCV) to detect visual and layout changes between different versions of an app.
 
 ---
 
 ## Key Features
 
-*   **ADB Automation**: 
-    *   **Record**: Capture raw touch and swipe events from Android devices as JSON scripts.
-    *   **Replay**: Execute recorded scripts to automate user journeys.
-*   **Intelligent Monitoring**: Continuously captures screenshots based on page source changes, organized by package name and version.
+*   **Maestro Flow Automation**: Provide a YAML flow file and Maestro executes it on a connected device/emulator, capturing screenshots at each `captureScreenshot` command.
+*   **Intelligent Monitoring**: Collects screenshots from Maestro test runs, organized by package name and version.
 *   **AI-Powered Analysis**:
     *   **LLM-Based Visual Comparison**: Uses **Ollama** (default: `gemma3:27b`) to semantically describe all visual differences between two screenshots via multimodal vision prompting.
     *   **Pixel-Level Diff Detection**: Employs **OpenCV** (`absdiff`, thresholding, morphological operations, and contour detection) to identify and highlight changed regions with bounding boxes.
@@ -37,7 +35,7 @@ An advanced visual regression testing and change analysis platform for Android a
 - **API**: FastAPI & Uvicorn
 - **AI/ML**: Ollama (Vision LLM)
 - **Vision**: OpenCV, NumPy
-- **Automation**: Appium Python Client, Selenium, ADB
+- **Automation**: Maestro
 
 ---
 
@@ -47,54 +45,40 @@ Before setting up, ensure you have the following installed:
 
 1.  [**Python**](https://python.org/downloads)
 2.  [**Node.js & npm**](https://nodejs.org/en/download)
-3.  [**Android SDK**](#android-sdk)
-4.  [**Appium Server**](#appium-server)
-5.  [**PostgreSQL**](https://postgresql.org/download)
-6.  [**Ollama**](https://ollama.com)
+3.  [**Maestro**](#maestro)
+4.  [**PostgreSQL**](https://postgresql.org/download)
+5.  [**Ollama**](https://ollama.com)
 ---
 
-### Android SDK
+### Maestro
 
-Install Android SDK either using [Android Studio](https://developer.android.com/studio) or using [Android SDK Command Line Tools](https://developer.android.com/studio#command-line-tools-only).
-
-Setup Android SDK Command Line Tools as per Google's [instructions](https://developer.android.com/tools/sdkmanager).
-
-Install the following package for Android SDK:
+Install the Maestro CLI:
 ```bash
-sdkmanager --install "emulator"
-sdkmanager --install "platform-tools"
+curl -fsSL "https://get.maestro.mobile.dev" | bash
 ```
 
-### Appium Server
-
-Install the following packages for appium ui automation:
+Verify the installation:
 ```bash
-npm install -g appium
-appium driver install uiautomator2
-
-# Run doctor checks for the "uiautomator2" driver
-appium driver doctor uiautomator2
+maestro --version
 ```
-> Note: `ffmpeg` is a necessary dependency.
 
 ## Environment Setup
 
-Set the following environment variables for automation and database connectivity:
+Set the following environment variables for database connectivity:
 
 ### macOS / Linux
 ```bash
-# Android & Java
-export ANDROID_HOME="/path/to/android-sdk/"
+# Java
 export JAVA_HOME="/path/to/java/jvm"
 
 # Database Configuration
-export DB_HOST="localhost"
-export DB_NAME="25SE09"
+export DB_HOST="localhost" # optional
+export DB_NAME="25SE09" # optional
 export DB_USER="your_username"
 export DB_PASS="your_password"
-export DB_PORT="5432"
+export DB_PORT="5432" # optional
 
-# AI model selection
+# AI model selection (optional)
 export OLLAMA_MODEL="your_prefered_vision_model"
 ```
 ---
@@ -137,6 +121,23 @@ npm run dev
 ### Individual Commands
 - **Frontend only**: `npm run dev:frontend`
 - **Backend only**: `npm run dev:backend`
+
+### Writing a Maestro Flow
+
+Create a YAML file (e.g., `flows/login_flow.yaml`) with Maestro commands:
+```yaml
+appId: com.example.app
+---
+- launchApp:
+    clearState: true
+- tapOn: "Login"
+- takeScreenshot: login_screen
+
+```
+
+Use `takeScreenshot` at each point where you want a screenshot stored for comparison.
+
+> **Note**: Follow https://docs.maestro.dev/maestro-flows and https://docs.maestro.dev/reference/commands-available for more informations
 
 ---
 

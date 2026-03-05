@@ -5,6 +5,9 @@ import os
 import hashlib
 import logging
 import threading
+import glob
+import tempfile
+import shutil
 import psycopg2
 import psycopg2.errors
 import numpy as np
@@ -15,19 +18,12 @@ from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from psycopg2.extras import Json
-from typing import List
+from typing import List, Optional
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# --- Constants ---
-APPIUM_URL = "http://localhost:4723"
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma3:27b")
-TAP_THRESHOLD_PX = 30
-APPIUM_CMD_TIMEOUT = 3600
-MONITOR_POLL_INTERVAL = 1
-REPLAY_STEP_DELAY = 1.5
 DIFF_THRESHOLD = 30
 MORPH_KERNEL_SIZE = 7
 DILATE_ITERATIONS = 3
@@ -47,8 +43,8 @@ app.add_middleware(
 ACTIVE_SESSIONS = {}
 DB_CONFIG = {
     "dbname": os.environ.get("DB_NAME", "25SE09"),
-    "user": os.environ.get("DB_USER", "postgres"),
-    "password": os.environ.get("DB_PASS", "password"),
+    "user": os.environ.get("DB_USER"),
+    "password": os.environ.get("DB_PASS"),
     "host": os.environ.get("DB_HOST", "localhost"),
     "port": os.environ.get("DB_PORT", "5432")
 }
@@ -65,172 +61,89 @@ def db_connection(**overrides):
     finally:
         conn.close()
 
-def run_adb(command):
-    result = subprocess.run(f"adb {command}", shell=True, capture_output=True, text=True)
-    return result.stdout.strip()
 
-def get_device_info():
-    size_out = run_adb("shell wm size")
-    size_match = re.search(r"(\d+)x(\d+)", size_out)
-    if not size_match:
-        return None
-    
-    sw, sh = int(size_match.group(1)), int(size_match.group(2))
-    model = run_adb("shell getprop ro.product.model")
-    codename = run_adb("shell getprop ro.product.device")
-    
-    event_out = run_adb("shell getevent -p")
-    devices = event_out.split("add device")
-    for block in devices:
-        if "ABS_MT_POSITION_X" in block or "0035" in block:
-            path_match = re.search(r"(/dev/input/event\d+)", block)
-            if path_match:
-                path = path_match.group(1)
-                max_x_match = re.search(r"0035.*?max (\d+)", block)
-                max_y_match = re.search(r"0036.*?max (\d+)", block)
-                
-                if max_x_match and max_y_match:
-                    max_x = int(max_x_match.group(1))
-                    max_y = int(max_y_match.group(1))
-                    return sw, sh, path, max_x, max_y, model, codename
+def extract_app_id(yaml_content):
+    for line in yaml_content.splitlines():
+        match = re.match(r'^\s*appId\s*:\s*(\S+)', line)
+        if match:
+            return match.group(1)
     return None
 
-def recording_task(name, stop_event):
-    info = get_device_info()
-    if not info:
-        logger.warning("Device not found")
-        return
 
-    sw, sh, path, mx, my, model, codename = info
-    logger.info("Recording started: %s", name)
-    
-    proc = subprocess.Popen(["adb", "shell", "getevent", "-l", path], stdout=subprocess.PIPE, text=True)
-    events = []
-    cx, cy, sx, sy, st = 0, 0, 0, 0, 0
-
+def detect_version(package):
     try:
-        while not stop_event.is_set():
-            line = proc.stdout.readline()
-            if not line:
-                break
-            
-            if "ABS_MT_POSITION_X" in line: cx = int(line.split()[-1], 16)
-            elif "ABS_MT_POSITION_Y" in line: cy = int(line.split()[-1], 16)
-            elif "BTN_TOUCH" in line:
-                if "DOWN" in line:
-                    sx, sy, st = cx, cy, time.time()
-                else:
-                    duration = int((time.time() - st) * 1000)
-                    x1, y1 = int((sx/mx)*sw), int((sy/my)*sh)
-                    x2, y2 = int((cx/mx)*sw), int((cy/my)*sh)
-                    
-                    if abs(x1-x2) < TAP_THRESHOLD_PX and abs(y1-y2) < TAP_THRESHOLD_PX:
-                        ev = {"type": "tap", "x": x1, "y": y1}
-                    else:
-                        ev = {"type": "swipe", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "dur": duration}
-                    
-                    events.append(ev)
-    finally:
-        proc.terminate()
-        with db_connection() as conn:
-            cur = conn.cursor()
-            cur.execute("INSERT INTO touch_events (name, events) VALUES (%s, %s)", (name, Json(events)))
-            conn.commit()
-            cur.close()
-        logger.info("Recording saved: %s", name)
-
-def replay_task(name):
-    with db_connection() as conn:
-        cur = conn.cursor()
-        cur.execute("SELECT events FROM touch_events WHERE name = %s ORDER BY created_at DESC LIMIT 1", (name,))
-        row = cur.fetchone()
-        cur.close()
-
-    if not row:
-        return
-
-    events = row[0]
-    for ev in events:
-        if ev['type'] == 'tap':
-            run_adb(f"shell input tap {ev['x']} {ev['y']}")
-        else:
-            run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
-        time.sleep(REPLAY_STEP_DELAY)
-
-def monitor_task(package, activity, stop_event):
-    from appium import webdriver
-    from appium.options.android import UiAutomator2Options
-    from selenium.webdriver.support.ui import WebDriverWait
-
-    version = "unknown"
-    try:
-        output = run_adb(f"shell dumpsys package {package}")
+        output = subprocess.run(
+            f"adb shell dumpsys package {package}",
+            shell=True, capture_output=True, text=True
+        ).stdout.strip()
         match = re.search(r"versionName=([^\s]+)", output)
-        if match: version = match.group(1)
-    except (subprocess.SubprocessError, ValueError) as e:
+        if match:
+            return match.group(1)
+    except Exception as e:
         logger.warning("Could not determine app version: %s", e)
+    return "unknown"
 
-    # Fetch the latest touch events from the database
-    touch_events = []
+def monitor_task(flow_id, stop_event):
+    """Run a Maestro YAML flow from the database and collect screenshots."""
+
     with db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT events FROM touch_events ORDER BY created_at DESC LIMIT 1")
+        cur.execute("SELECT content FROM maestro_flows WHERE id = %s", (flow_id,))
         row = cur.fetchone()
         cur.close()
-    if row and row[0]:
-        touch_events = row[0]
+    if not row:
+        logger.error("Maestro flow not found in database: id=%s", flow_id)
+        ACTIVE_SESSIONS.pop("monitoring", None)
+        return
+    yaml_content = row[0]
 
-    options = UiAutomator2Options()
-    options.platform_name = 'Android'
-    options.automation_name = 'UiAutomator2'
-    options.device_name = 'Android Device'
-    options.app_package = package
-    options.app_activity = activity
-    options.no_reset = True
-    options.new_command_timeout = APPIUM_CMD_TIMEOUT
+    package = extract_app_id(yaml_content)
+    if not package:
+        logger.error("No appId found in YAML flow (id=%s)", flow_id)
+        ACTIVE_SESSIONS.pop("monitoring", None)
+        return
 
-    driver = None
+    version = detect_version(package)
+    logger.info("Detected package=%s version=%s", package, version)
+
+    output_dir = tempfile.mkdtemp(prefix="maestro_")
+    yaml_file = os.path.join(output_dir, "flow.yaml")
+    screenshots_dir = os.path.join(output_dir, "screenshots")
+    logger.info("Maestro output directory: %s", output_dir)
+
     try:
-        driver = webdriver.Remote(APPIUM_URL, options=options)
+        with open(yaml_file, "w") as f:
+            f.write(yaml_content)
+
+        logger.info("Running Maestro flow (id=%s) for package %s", flow_id, package)
+        result = subprocess.run(
+            ["maestro", "test", yaml_file, "--test-output-dir", output_dir],
+            capture_output=True,
+            text=True,
+            timeout=600
+        )
+
+        if result.returncode != 0:
+            logger.error("Maestro flow failed (exit %d): %s", result.returncode, result.stderr)
+        else:
+            logger.info("Maestro flow completed successfully")
+
+        if stop_event.is_set():
+            return
+
+        screenshot_files = sorted(glob.glob(os.path.join(screenshots_dir, "*.png")))
+        logger.info("Found %d screenshot(s) from Maestro", len(screenshot_files))
+
         seen_hashes = set()
-
-        WebDriverWait(driver, 60).until(lambda d: d.current_package == package)
-
         with db_connection() as conn:
-            if not stop_event.is_set():
-                try:
-                    png_data = driver.get_screenshot_as_png()
-                    current_hash = hashlib.md5(png_data).hexdigest()
-                    if current_hash not in seen_hashes:
-                        cur = conn.cursor()
-                        cur.execute(
-                            "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
-                            (package, version, current_hash, psycopg2.Binary(png_data))
-                        )
-                        conn.commit()
-                        cur.close()
-                        seen_hashes.add(current_hash)
-                except Exception as e:
-                    logger.error("Initial screenshot error: %s", e)
-
-            for ev in touch_events:
+            for filepath in screenshot_files:
                 if stop_event.is_set():
                     break
-
                 try:
-                    if ev['type'] == 'tap':
-                        run_adb(f"shell input tap {ev['x']} {ev['y']}")
-                    else:
-                        run_adb(f"shell input swipe {ev['x1']} {ev['y1']} {ev['x2']} {ev['y2']} {ev['dur']}")
+                    with open(filepath, "rb") as f:
+                        png_data = f.read()
 
-                    time.sleep(REPLAY_STEP_DELAY)
-
-                    if driver.current_package != package:
-                        continue
-
-                    png_data = driver.get_screenshot_as_png()
                     current_hash = hashlib.md5(png_data).hexdigest()
-
                     if current_hash not in seen_hashes:
                         cur = conn.cursor()
                         cur.execute(
@@ -240,21 +153,20 @@ def monitor_task(package, activity, stop_event):
                         conn.commit()
                         cur.close()
                         seen_hashes.add(current_hash)
+                        logger.info("Stored screenshot: %s (hash: %s)", os.path.basename(filepath), current_hash)
                 except Exception as e:
-                    logger.error("Monitor loop error: %s", e)
-                    break
-    except Exception as e:
-        logger.error("Monitor failed: %s", e)
-    finally:
-        if driver is not None:
-            driver.quit()
+                    logger.error("Error storing screenshot %s: %s", filepath, e)
 
+    except subprocess.TimeoutExpired:
+        logger.error("Maestro flow timed out")
+    except Exception as e:
+        logger.error("Monitor task failed: %s", e)
+    finally:
+        shutil.rmtree(output_dir, ignore_errors=True)
+        ACTIVE_SESSIONS.pop("monitoring", None)
+        logger.info("Monitor session cleaned up")
 
 class ChangeAnalyzer:
-    """Compares screenshot pairs using Ollama (LLM) for semantic diff
-    descriptions and OpenCV absdiff + contour detection for visual
-    region highlighting."""
-
     def decode_image(self, img_bytes):
         nparr = np.frombuffer(img_bytes, np.uint8)
         return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
@@ -270,7 +182,6 @@ class ChangeAnalyzer:
         return img1, img2
 
     def get_diff_regions(self, img1, img2, ignore_height):
-        """Return contours of differing regions and the thresholded mask."""
         gray1 = cv2.cvtColor(img1, cv2.COLOR_BGR2GRAY)
         gray2 = cv2.cvtColor(img2, cv2.COLOR_BGR2GRAY)
 
@@ -288,8 +199,6 @@ class ChangeAnalyzer:
         return contours
 
     def describe_differences(self, img1_bytes, img2_bytes, ignore_top=IGNORE_TOP_PX, tmp_dir="/tmp"):
-        """Send both images to Ollama and return an LLM-generated
-        description of every visual difference."""
         path1 = os.path.join(tmp_dir, "compare_v1.png")
         path2 = os.path.join(tmp_dir, "compare_v2.png")
 
@@ -423,12 +332,16 @@ def compare_task(package, v1, v2, ignore_top):
         conn.commit()
         cur.close()
 
-class RecordRequest(BaseModel):
+class MaestroFlowRequest(BaseModel):
     name: str
+    content: str
+
+class MaestroFlowUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    content: Optional[str] = None
 
 class MonitorRequest(BaseModel):
-    package: str
-    activity: str
+    flow_id: int
 
 class CompareRequest(BaseModel):
     package: str
@@ -445,76 +358,114 @@ class ChangeLabel(BaseModel):
 class SaveLabelsRequest(BaseModel):
     labels: List[ChangeLabel]
 
-@app.post("/record/start")
-def start_record(req: RecordRequest, background_tasks: BackgroundTasks):
-    if "recording" in ACTIVE_SESSIONS:
-        raise HTTPException(status_code=400, detail="Recording already in progress")
-    
-    stop_event = threading.Event()
-    ACTIVE_SESSIONS["recording"] = stop_event
-    background_tasks.add_task(recording_task, req.name, stop_event)
-    return {"status": "started", "name": req.name}
-
-@app.post("/record/stop")
-def stop_record():
-    if "recording" not in ACTIVE_SESSIONS:
-        raise HTTPException(status_code=400, detail="No recording active")
-    
-    ACTIVE_SESSIONS["recording"].set()
-    del ACTIVE_SESSIONS["recording"]
-    return {"status": "stopped"}
-
-@app.get("/recordings")
-def get_recordings():
+@app.post("/flows")
+def create_flow(req: MaestroFlowRequest):
+    if not extract_app_id(req.content):
+        raise HTTPException(status_code=400, detail="YAML must contain an 'appId' line (e.g. appId: com.example.app)")
     with db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT id, name, events, created_at FROM touch_events ORDER BY created_at DESC")
+        cur.execute(
+            "INSERT INTO maestro_flows (name, content) VALUES (%s, %s) RETURNING id, created_at",
+            (req.name.strip(), req.content)
+        )
+        row = cur.fetchone()
+        conn.commit()
+        cur.close()
+    return {"id": row[0], "name": req.name.strip(), "created_at": row[1]}
+
+@app.get("/flows")
+def get_flows():
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT id, name, content, created_at FROM maestro_flows ORDER BY created_at DESC")
         rows = cur.fetchall()
         cur.close()
     return [
-        {
-            "id": r[0],
-            "name": r[1],
-            "event_count": len(r[2]) if r[2] else 0,
-            "date": r[3]
-        }
+        {"id": r[0], "name": r[1], "content": r[2], "date": r[3]}
         for r in rows
     ]
 
-@app.delete("/recordings/{recording_id}")
-def delete_recording(recording_id: int):
+@app.get("/flows/{flow_id}")
+def get_flow(flow_id: int):
     with db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("DELETE FROM touch_events WHERE id = %s RETURNING id", (recording_id,))
+        cur.execute("SELECT id, name, content, created_at FROM maestro_flows WHERE id = %s", (flow_id,))
+        row = cur.fetchone()
+        cur.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Flow not found")
+    return {"id": row[0], "name": row[1], "content": row[2], "date": row[3]}
+
+@app.put("/flows/{flow_id}")
+def update_flow(flow_id: int, req: MaestroFlowUpdateRequest):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT content FROM maestro_flows WHERE id = %s", (flow_id,))
+        existing = cur.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Flow not found")
+
+        new_content = req.content if req.content is not None else existing[0]
+        if not extract_app_id(new_content):
+            raise HTTPException(status_code=400, detail="YAML must contain an 'appId' line (e.g. appId: com.example.app)")
+
+        updates = []
+        params = []
+        if req.name is not None:
+            updates.append("name = %s")
+            params.append(req.name.strip())
+        if req.content is not None:
+            updates.append("content = %s")
+            params.append(req.content)
+
+        if not updates:
+            raise HTTPException(status_code=400, detail="No fields to update")
+
+        params.append(flow_id)
+        cur.execute(f"UPDATE maestro_flows SET {', '.join(updates)} WHERE id = %s", params)
+        conn.commit()
+        cur.close()
+    return {"status": "updated", "id": flow_id}
+
+@app.delete("/flows/{flow_id}")
+def delete_flow(flow_id: int):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM maestro_flows WHERE id = %s RETURNING id", (flow_id,))
         row = cur.fetchone()
         conn.commit()
         cur.close()
     if not row:
-        raise HTTPException(status_code=404, detail="Recording not found")
-    return {"status": "deleted", "id": recording_id}
-
-@app.post("/replay/{name}")
-def start_replay(name: str, background_tasks: BackgroundTasks):
-    background_tasks.add_task(replay_task, name)
-    return {"status": "replay_queued", "name": name}
+        raise HTTPException(status_code=404, detail="Flow not found")
+    return {"status": "deleted", "id": flow_id}
 
 @app.post("/monitor/start")
 def start_monitor(req: MonitorRequest, background_tasks: BackgroundTasks):
     if "monitoring" in ACTIVE_SESSIONS:
         raise HTTPException(status_code=400, detail="Monitoring already in progress")
-    
+
+    with db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT content FROM maestro_flows WHERE id = %s", (req.flow_id,))
+        row = cur.fetchone()
+        cur.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Flow not found")
+    package = extract_app_id(row[0])
+    if not package:
+        raise HTTPException(status_code=400, detail="Flow YAML has no valid appId")
+
     stop_event = threading.Event()
     ACTIVE_SESSIONS["monitoring"] = stop_event
-    background_tasks.add_task(monitor_task, req.package, req.activity, stop_event)
-    return {"status": "monitoring_started", "package": req.package}
+    background_tasks.add_task(monitor_task, req.flow_id, stop_event)
+    return {"status": "monitoring_started", "package": package}
 
 @app.post("/monitor/stop")
 def stop_monitor():
     if "monitoring" not in ACTIVE_SESSIONS:
         raise HTTPException(status_code=400, detail="No monitoring active")
-    
+
     ACTIVE_SESSIONS["monitoring"].set()
-    del ACTIVE_SESSIONS["monitoring"]
     return {"status": "monitoring_stopped"}
 
 @app.post("/compare")
@@ -551,7 +502,6 @@ def get_report_detail(report_id: int):
 def delete_report(report_id: int):
     with db_connection() as conn:
         cur = conn.cursor()
-        # Delete child artifacts first (FK constraint)
         cur.execute("DELETE FROM comparison_artifacts WHERE report_id = %s", (report_id,))
         cur.execute("DELETE FROM comparison_reports WHERE id = %s RETURNING id", (report_id,))
         row = cur.fetchone()
@@ -563,7 +513,6 @@ def delete_report(report_id: int):
 
 @app.get("/reports/{report_id}/labels")
 def get_report_labels(report_id: int):
-    """Retrieve all change labels for a report."""
     with db_connection() as conn:
         cur = conn.cursor()
         cur.execute(
@@ -574,22 +523,14 @@ def get_report_labels(report_id: int):
         rows = cur.fetchall()
         cur.close()
     return [
-        {
-            "screen_number": r[0],
-            "change_number": r[1],
-            "change_text": r[2],
-            "label": r[3],
-        }
+        {"screen_number": r[0], "change_number": r[1], "change_text": r[2], "label": r[3]}
         for r in rows
     ]
 
-
 @app.put("/reports/{report_id}/labels")
 def save_report_labels(report_id: int, req: SaveLabelsRequest):
-    """Upsert change labels for a report (insert or update on conflict)."""
     with db_connection() as conn:
         cur = conn.cursor()
-        # Verify report exists
         cur.execute("SELECT id FROM comparison_reports WHERE id = %s", (report_id,))
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Report not found")
@@ -615,10 +556,8 @@ def get_artifact(artifact_id: int):
         cur.execute("SELECT image_data FROM comparison_artifacts WHERE id = %s", (artifact_id,))
         row = cur.fetchone()
         cur.close()
-
     if not row:
         raise HTTPException(status_code=404, detail="Image not found")
-
     return Response(content=row[0], media_type="image/jpeg")
 
 @app.get("/screenshots")
@@ -631,13 +570,7 @@ def get_screenshots():
         rows = cur.fetchall()
         cur.close()
     return [
-        {
-            "id": r[0],
-            "package": r[1],
-            "version": r[2],
-            "image_hash": r[3],
-            "date": r[4],
-        }
+        {"id": r[0], "package": r[1], "version": r[2], "image_hash": r[3], "date": r[4]}
         for r in rows
     ]
 
@@ -655,8 +588,6 @@ def delete_screenshot(screenshot_id: int):
 
 @app.delete("/screenshots")
 def delete_screenshots_bulk(package: str = None, version: str = None):
-    """Delete screenshots filtered by package and/or version.
-    If neither is provided, deletes ALL screenshots."""
     with db_connection() as conn:
         cur = conn.cursor()
         conditions = []
@@ -726,10 +657,10 @@ if __name__ == "__main__":
     with db_connection() as conn:
         cur = conn.cursor()
         cur.execute("""
-            CREATE TABLE IF NOT EXISTS touch_events (
+            CREATE TABLE IF NOT EXISTS maestro_flows (
                 id SERIAL PRIMARY KEY,
-                name TEXT,
-                events JSONB,
+                name TEXT NOT NULL,
+                content TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS screenshots (
@@ -767,8 +698,4 @@ if __name__ == "__main__":
         """)
         conn.commit()
 
-    appium_proc = subprocess.Popen(['appium'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=True)
-    try:
-        uvicorn.run(app, host="0.0.0.0", port=8000)
-    finally:
-        appium_proc.terminate()
+    uvicorn.run(app, host="0.0.0.0", port=8000)
