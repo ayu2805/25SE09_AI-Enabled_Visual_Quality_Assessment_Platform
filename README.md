@@ -155,7 +155,7 @@ sudo dnf install python-fastapi python-numpy python-opencv python-psycopg python
 sudo dnf install python3-fastapi python3-numpy python3-ollama python3-opencv python3-psycopg3 python3-pydantic uvicorn
 
 # For Debian/Ubuntu
-sudo pacman -Syu python3-fastapi python3-numpy python3-opencv python3-psycopg python3-pydantic python3-uvicorn
+sudo apt install python3-fastapi python3-numpy python3-opencv python3-psycopg python3-pydantic python3-uvicorn
 ```
 
 ### 3. Frontend Setup and Launch
