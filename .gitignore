@@ -1,6 +1,5 @@
-package-lock.json
-
-dist/
-node_modules/
+backend/__pycache__
+frontend/package-lock.json
+frontend/node_modules/
 test/
 venv/

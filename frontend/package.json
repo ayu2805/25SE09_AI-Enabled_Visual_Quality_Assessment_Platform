@@ -1,19 +1,16 @@
 {
-  "name": "test",
+  "name": "frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently --names \"BACKEND,DASHBOARD\" --prefix-colors \"yellow,cyan\" \"python automator.py\" \"vite\"",
-    "dev:frontend": "vite",
-    "dev:backend": "python automator.py",
+    "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.1",
-    "concurrently": "^9.2.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwindcss": "^4.2.1"
