@@ -1,6 +1,6 @@
 import logging
-import psycopg2
-import psycopg2.errors
+import psycopg
+import psycopg.errors
 from contextlib import contextmanager
 from config import DB_CONFIG
 
@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 def get_db(**overrides):
     config = {**DB_CONFIG, **overrides}
-    return psycopg2.connect(**config)
+    return psycopg.connect(**config)
 
 @contextmanager
 def db_connection(**overrides):
@@ -25,9 +25,9 @@ def init_db():
             cur = conn.cursor()
             cur.execute(f"CREATE DATABASE \"{DB_CONFIG['dbname']}\"")
             cur.close()
-    except psycopg2.errors.DuplicateDatabase:
+    except psycopg.errors.DuplicateDatabase:
         logger.info("Database already exists")
-    except psycopg2.Error as e:
+    except psycopg.Error as e:
         logger.warning("Database creation skipped: %s", e)
 
     with db_connection() as conn:

@@ -2,7 +2,6 @@ fastapi
 numpy
 ollama
 opencv-python
-psycopg2-binary
+psycopg[binary]
 pydantic
-typing-extensions
 uvicorn[standard]
