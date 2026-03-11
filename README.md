@@ -48,7 +48,7 @@ Before setting up, ensure you have the following installed:
 3.  [**Android SDK**](#android-sdk)
 4.  [**Maestro**](#maestro)
 5.  [**PostgreSQL**](https://postgresql.org/download)
-6.  [**Ollama**](https://ollama.com)
+6.  [**Ollama**](#ollama)
 ---
 
 ### Android SDK
@@ -87,6 +87,23 @@ Verify the installation:
 maestro --version
 ```
 
+### Ollama
+
+Install the Ollama:
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+```
+
+Verify the installation:
+```bash
+ollama --version
+```
+
+Run required model:
+```bash
+ollama run gemma3:27b # Or chose your own model with VL capability
+```
+
 ## Environment Setup
 
 Set the following environment variables for database connectivity:
@@ -109,7 +126,7 @@ export OLLAMA_MODEL="your_prefered_vision_model"
 ```
 ---
 
-## Installation
+## Installation and Usage
 
 ### 1. Clone the Repository
 ```bash
@@ -117,36 +134,37 @@ git clone https://github.com/ayu2805/25SE09_AI-Enabled_Visual_Quality_Assessment
 cd 25SE09_AI-Enabled_Visual_Quality_Assessment_Platform
 ```
 
-### 2. Backend Setup
+### 2. Backend Setup and Execution
+
+Using Python Virtual Environment:
 ```bash
-# Virtual Environment Configuration (Optional)
+cd backend/
 python -m venv venv
 source venv/bin/activate
-
 pip install -r requirements.txt
-
-# Setup ollama
-ollama run gemma3:27b
+cd ..
 ```
 
-### 3. Frontend Setup
+Using system python packages:
 ```bash
+# For Arch Linux
+sudo dnf install python-fastapi python-numpy python-opencv python-psycopg python-pydantic python-uvicorn # python-ollama is available in AUR
+
+
+# For RHEL/Fedora
+sudo dnf install python3-fastapi python3-numpy python3-ollama python3-opencv python3-psycopg3 python3-pydantic uvicorn
+
+# For Debian/Ubuntu
+sudo pacman -Syu python3-fastapi python3-numpy python3-opencv python3-psycopg python3-pydantic python3-uvicorn
+```
+
+### 3. Frontend Setup and Launch
+```bash
+cd frontend/
 npm install
-```
-
----
-
-## Usage
-
-### Start the Platform
-Run both the React dashboard and the Python backend concurrently:
-```bash
 npm run dev
+cd ..
 ```
-
-### Individual Commands
-- **Frontend only**: `npm run dev:frontend`
-- **Backend only**: `npm run dev:backend`
 
 ### Writing a Maestro Flow
 
