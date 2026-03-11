@@ -117,12 +117,12 @@ export JAVA_HOME="/path/to/java/jvm"
 # Database Configuration
 export DB_HOST="localhost" # optional
 export DB_NAME="25SE09" # optional
-export DB_USER="your_username"
+export DB_USER="your_username" # optional
 export DB_PASS="your_password"
 export DB_PORT="5432" # optional
 
-# AI model selection (optional)
-export OLLAMA_MODEL="your_prefered_vision_model"
+# AI model selection
+export OLLAMA_MODEL="your_prefered_vision_model" # optional
 ```
 ---
 
