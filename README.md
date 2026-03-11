@@ -148,14 +148,13 @@ cd ..
 Using system python packages:
 ```bash
 # For Arch Linux
-sudo dnf install python-fastapi python-numpy python-opencv python-psycopg python-pydantic python-uvicorn # python-ollama is available in AUR
-
+sudo pacman -Syu python-fastapi python-numpy python-opencv python-psycopg python-pydantic uvicorn # python-ollama is available in AUR
 
 # For RHEL/Fedora
 sudo dnf install python3-fastapi python3-numpy python3-ollama python3-opencv python3-psycopg3 python3-pydantic uvicorn
 
 # For Debian/Ubuntu
-sudo apt install python3-fastapi python3-numpy python3-opencv python3-psycopg python3-pydantic python3-uvicorn
+sudo apt install python3-fastapi python3-numpy python3-ollama python3-opencv python3-psycopg python3-pydantic uvicorn
 ```
 
 ### 3. Frontend Setup and Launch
