@@ -138,11 +138,9 @@ cd 25SE09_AI-Enabled_Visual_Quality_Assessment_Platform
 
 Using Python Virtual Environment:
 ```bash
-cd backend/
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-cd ..
+python -m venv backend/venv
+source backend/venv/bin/activate
+pip install -r backend/requirements.txt
 ```
 
 Using system python packages:
