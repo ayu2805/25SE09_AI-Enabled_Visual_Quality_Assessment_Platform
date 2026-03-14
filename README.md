@@ -180,7 +180,7 @@ appId: com.example.app
 
 Use `takeScreenshot` at each point where you want a screenshot stored for comparison.
 
-> **Note**: Follow https://docs.maestro.dev/maestro-flows and https://docs.maestro.dev/reference/commands-available for more informations
+> **Note**: Follow https://docs.maestro.dev/maestro-flows and https://docs.maestro.dev/reference/commands-available for more instructions.
 
 ---
 
