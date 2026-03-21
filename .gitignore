@@ -1,5 +1,6 @@
 backend/__pycache__
-frontend/package-lock.json
-frontend/node_modules/
+dashboard/app/favicon.ico
+dashboard/package-lock.json
+dashboard/public/
 test/
 venv/
