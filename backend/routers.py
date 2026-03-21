@@ -117,11 +117,13 @@ def start_monitor(req: MonitorRequest, background_tasks: BackgroundTasks):
 
 @router.post("/monitor/stop")
 def stop_monitor():
-    if "monitoring" not in ACTIVE_SESSIONS:
-        raise HTTPException(status_code=400, detail="No monitoring active")
-
-    ACTIVE_SESSIONS["monitoring"].set()
+    if "monitoring" in ACTIVE_SESSIONS:
+        ACTIVE_SESSIONS["monitoring"].set()
     return {"status": "monitoring_stopped"}
+
+@router.get("/monitor/status")
+def get_monitor_status():
+    return {"active": "monitoring" in ACTIVE_SESSIONS}
 
 @router.post("/compare")
 def start_comparison(req: CompareRequest, background_tasks: BackgroundTasks):
@@ -271,18 +273,6 @@ def get_available_data():
     if not rows:
         return []
     return [{"package": r[0], "version": r[1]} for r in rows]
-
-@router.get("/screenshot-count")
-def get_screenshot_count(package: str, version: str):
-    with db_connection() as conn:
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT COUNT(*) FROM screenshots WHERE package = %s AND version = %s",
-            (package, version)
-        )
-        count = cur.fetchone()[0]
-        cur.close()
-    return {"package": package, "version": version, "count": count}
 
 @router.get("/screenshots/{screenshot_id}")
 def get_screenshot_image(screenshot_id: int):

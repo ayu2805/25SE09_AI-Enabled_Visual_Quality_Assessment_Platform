@@ -70,10 +70,22 @@ def monitor_task(flow_id, stop_event):
         with open(yaml_file, "w") as f:
             f.write(yaml_content)
 
-        result = subprocess.run(
+        proc = subprocess.Popen(
             ["maestro", "test", yaml_file, "--test-output-dir", output_dir],
-            capture_output=True, text=True, timeout=600
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
+
+        while True:
+            if proc.poll() is not None:
+                break
+            if stop_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                break
+            stop_event.wait(timeout=1.0)
 
         if stop_event.is_set():
             return
