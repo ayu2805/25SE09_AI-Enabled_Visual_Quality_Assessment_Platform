@@ -8,9 +8,9 @@ CLOSE_ITERATIONS = 3
 IGNORE_TOP_PX = 100
 
 DB_CONFIG = {
-    "dbname": os.environ.get("DB_NAME", "25SE09"),
-    "user": os.environ.get("DB_USER", "postgres"),
-    "password": os.environ.get("DB_PASS"),
+    "database": os.environ.get("DB_NAME", "25SE09"),
+    "user": os.environ.get("DB_USER", "root"),
+    "password": os.environ.get("DB_PASS", ""),
     "host": os.environ.get("DB_HOST", "localhost"),
-    "port": os.environ.get("DB_PORT", "5432")
+    "port": int(os.environ.get("DB_PORT", "3306"))
 }

@@ -20,9 +20,11 @@ def create_flow(req: MaestroFlowRequest):
     with db_connection() as conn:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO maestro_flows (name, content) VALUES (%s, %s) RETURNING id, created_at",
+            "INSERT INTO maestro_flows (name, content) VALUES (%s, %s)",
             (req.name.strip(), req.content)
         )
+        flow_id = cur.lastrowid
+        cur.execute("SELECT id, created_at FROM maestro_flows WHERE id = %s", (flow_id,))
         row = cur.fetchone()
         conn.commit()
         cur.close()
@@ -86,8 +88,10 @@ def update_flow(flow_id: int, req: MaestroFlowUpdateRequest):
 def delete_flow(flow_id: int):
     with db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("DELETE FROM maestro_flows WHERE id = %s RETURNING id", (flow_id,))
+        cur.execute("SELECT id FROM maestro_flows WHERE id = %s", (flow_id,))
         row = cur.fetchone()
+        if row:
+            cur.execute("DELETE FROM maestro_flows WHERE id = %s", (flow_id,))
         conn.commit()
         cur.close()
     if not row:
@@ -159,9 +163,11 @@ def get_report_detail(report_id: int):
 def delete_report(report_id: int):
     with db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("DELETE FROM comparison_artifacts WHERE report_id = %s", (report_id,))
-        cur.execute("DELETE FROM comparison_reports WHERE id = %s RETURNING id", (report_id,))
+        cur.execute("SELECT id FROM comparison_reports WHERE id = %s", (report_id,))
         row = cur.fetchone()
+        if row:
+            cur.execute("DELETE FROM comparison_artifacts WHERE report_id = %s", (report_id,))
+            cur.execute("DELETE FROM comparison_reports WHERE id = %s", (report_id,))
         conn.commit()
         cur.close()
     if not row:
@@ -197,8 +203,7 @@ def save_report_labels(report_id: int, req: SaveLabelsRequest):
                 """
                 INSERT INTO change_labels (report_id, screen_number, change_number, change_text, label)
                 VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (report_id, screen_number, change_number)
-                DO UPDATE SET label = EXCLUDED.label, change_text = EXCLUDED.change_text
+                ON DUPLICATE KEY UPDATE label = VALUES(label), change_text = VALUES(change_text)
                 """,
                 (report_id, lbl.screen_number, lbl.change_number, lbl.change_text, lbl.label),
             )
@@ -235,8 +240,10 @@ def get_screenshots():
 def delete_screenshot(screenshot_id: int):
     with db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("DELETE FROM screenshots WHERE id = %s RETURNING id", (screenshot_id,))
+        cur.execute("SELECT id FROM screenshots WHERE id = %s", (screenshot_id,))
         row = cur.fetchone()
+        if row:
+            cur.execute("DELETE FROM screenshots WHERE id = %s", (screenshot_id,))
         conn.commit()
         cur.close()
     if not row:
@@ -257,8 +264,10 @@ def delete_screenshots_bulk(package: str = None, version: str = None):
             params.append(version)
 
         where_clause = (" WHERE " + " AND ".join(conditions)) if conditions else ""
-        cur.execute(f"DELETE FROM screenshots{where_clause} RETURNING id", params)
+        cur.execute(f"SELECT id FROM screenshots{where_clause}", params)
         deleted = cur.fetchall()
+        if deleted:
+            cur.execute(f"DELETE FROM screenshots{where_clause}", params)
         conn.commit()
         cur.close()
     return {"status": "deleted", "count": len(deleted)}

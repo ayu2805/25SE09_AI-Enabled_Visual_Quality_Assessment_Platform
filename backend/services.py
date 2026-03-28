@@ -8,7 +8,6 @@ import tempfile
 import shutil
 import numpy as np
 import cv2
-import psycopg
 from ollama import chat
 
 from database import db_connection
@@ -106,7 +105,7 @@ def monitor_task(flow_id, stop_event):
                         cur = conn.cursor()
                         cur.execute(
                             "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
-                            (package, version, current_hash, psycopg.Binary(png_data))
+                            (package, version, current_hash, png_data)
                         )
                         conn.commit()
                         cur.close()
@@ -256,15 +255,15 @@ def compare_task(package, v1, v2, ignore_top):
         final_report = "\n\n".join(report_lines)
         
         cur.execute(
-            "INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s) RETURNING id",
+            "INSERT INTO comparison_reports (package, v1, v2, report_text) VALUES (%s, %s, %s, %s)",
             (package, v1, v2, final_report)
         )
-        rid = cur.fetchone()[0]
+        rid = cur.lastrowid
 
         for name, data in diff_artifacts:
             cur.execute(
                 "INSERT INTO comparison_artifacts (report_id, image_name, image_data) VALUES (%s, %s, %s)",
-                (rid, name, psycopg.Binary(data))
+                (rid, name, data)
             )
 
         conn.commit()

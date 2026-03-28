@@ -2,6 +2,6 @@ fastapi
 numpy
 ollama
 opencv-python
-psycopg[binary]
+mysql-connector-python
 pydantic
 uvicorn[standard]

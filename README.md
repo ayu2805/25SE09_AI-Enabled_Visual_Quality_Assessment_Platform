@@ -21,7 +21,7 @@ An advanced visual regression testing and change analysis platform for Android a
 
 *   **Frontend**: Next.js, Node.js, Tailwind CSS
 *   **Backend API**: Python 3.8+, FastAPI, Uvicorn, Pydantic
-*   **Database**: PostgreSQL
+*   **Database**: MySQL/MariaDB
 *   **AI / Vision**: Ollama (Vision LLM), OpenCV, NumPy
 *   **Automation**: Maestro
 
@@ -31,7 +31,7 @@ Before setting up the project, ensure you have the following installed on your s
 
 1.  [**Python 3.8+**](https://python.org/downloads)
 2.  [**Node.js & npm**](https://nodejs.org/en/download)
-3.  [**PostgreSQL**](https://postgresql.org/download)
+3.  [**MySQL**](https://dev.mysql.com/downloads)/[**MariaDB**](https://mariadb.org/download)
 4.  [**Android SDK**](#android-sdk)
 5.  [**Maestro**](#maestro)
 6.  [**Ollama**](#ollama)
@@ -94,7 +94,7 @@ Set the following environment variables for Android tools and database connectiv
 export ANDROID_HOME="/path/to/android-sdk/"
 export JAVA_HOME="/path/to/java/jvm"
 
-# Database Configuration (PostgreSQL)
+# Database Configuration (MySQL/MariaDB)
 export DB_HOST="localhost" # optional
 export DB_PORT="5432" # optional
 export DB_NAME="25SE09" # optional
@@ -140,13 +140,13 @@ uvicorn main:app --reload
 
 ```bash
 # For Arch Linux
-sudo pacman -Syu python-fastapi python-numpy python-opencv python-psycopg python-pydantic uvicorn # python-ollama is available in AUR
+sudo pacman -Syu python-fastapi python-numpy python-opencv mysql-connector-python3 python-pydantic uvicorn # python-ollama is available in AUR
 
 # For RHEL/Fedora
-sudo dnf install python3-fastapi python3-numpy python3-ollama python3-opencv python3-psycopg3 python3-pydantic uvicorn
+sudo dnf install python3-fastapi python3-numpy python3-ollama python3-opencv mysql-connector-python3 python3-pydantic uvicorn
 
 # For Debian/Ubuntu
-sudo apt install python3-fastapi python3-numpy python3-ollama python3-opencv python3-psycopg python3-pydantic uvicorn
+sudo apt install python3-fastapi python3-numpy python3-ollama python3-opencv python3-mysql.connector python3-pydantic uvicorn
 ```
 *(After installing system packages, start the server using `cd backend/ && uvicorn main:app --reload`)*
 </details>
