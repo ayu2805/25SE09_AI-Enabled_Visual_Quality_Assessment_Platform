@@ -170,8 +170,18 @@ appId: com.example.app
 ---
 - launchApp:
     clearState: true
-- tapOn: "Login"
-- takeScreenshot: login_screen
+- tapOn: Close
+- takeScreenshot: home_screen
+- tapOn: Settings
+- takeScreenshot: settings
+- tapOn: "Download"
+- takeScreenshot: download
+- back
+- scrollUntilVisible:
+    element: About
+    direction: DOWN
+- tapOn: About
+- takeScreenshot: about
 ```
 
 Use the `takeScreenshot` command at each point in the flow where you want a baseline/comparison screenshot captured. Once your flow is executed, the screenshots are automatically ingested by the platform.
