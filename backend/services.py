@@ -152,8 +152,8 @@ class ChangeAnalyzer:
         return contours
 
     def describe_differences(self, img1_bytes, img2_bytes, ignore_top=IGNORE_TOP_PX, tmp_dir="/tmp"):
-        path1 = os.path.join(tmp_dir, "compare_v1.png")
-        path2 = os.path.join(tmp_dir, "compare_v2.png")
+        path1 = os.path.join(tmp_dir, "baseline_version.png")
+        path2 = os.path.join(tmp_dir, "new_version.png")
 
         if ignore_top > 0:
             im1 = self.decode_image(img1_bytes)
