@@ -197,10 +197,10 @@ If you prefer to bypass the database entirely, you can use the standalone `cli.p
 cd backend/
 
 # Monitor an app and save screenshots to a local directory
-python cli.py monitor ../flows/login_flow.yaml -o ./local_screenshots
+python cli.py monitor ../samples/seal.yaml
 
 # Compare two local directories and generate a standalone diff report
-python cli.py compare ./local_screenshots/app/v1 ./local_screenshots/app/v2 -o ./diff_report
+python cli.py compare ../samples/0.0.8/ ../samples/1.13.1/
 ```
 
 ---
