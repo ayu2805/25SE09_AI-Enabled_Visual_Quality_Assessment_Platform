@@ -12,7 +12,7 @@ An advanced visual regression testing and change analysis platform for Android a
 *   **Maestro Flow Automation**: Simply provide a YAML flow file and Maestro executes it on a connected device/emulator, capturing screenshots at each `takeScreenshot` command.
 *   **Intelligent Monitoring**: Automatically collects screenshots from Maestro test runs, organized by package name and version for historical tracking.
 *   **AI-Powered Analysis**:
-    *   **LLM-Based Visual Comparison**: Uses **Ollama** (default: `gemma3:27b`) to semantically describe every visual difference between two screenshots via multimodal vision prompting.
+    *   **LLM-Based Visual Comparison**: Uses **Ollama** (default: `gemma3:12b-it-qat`) to semantically describe every visual difference between two screenshots via multimodal vision prompting.
     *   **Pixel-Level Diff Detection**: Employs **OpenCV** (`absdiff`, thresholding, morphological operations, and contour detection) to identify and highlight changed regions with precise bounding boxes.
     *   **Side-by-Side Annotated Reports**: Generates comprehensive, annotated diff images with numbered change markers and LLM-generated descriptions for each screen pair.
 *   **Modern Dashboard**: A user-friendly, responsive Next.js-based interface to manage test runs, inspect visual regressions, and view detailed comparison reports.
@@ -80,7 +80,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 Verify the installation and download the required model:
 ```bash
 ollama --version
-ollama run gemma3:27b # Or choose your preferred model with vision capabilities
+ollama run gemma3:12b-it-qat # Or choose your preferred model with vision capabilities
 ```
 
 ---
@@ -102,7 +102,7 @@ export DB_USER="your_username" # optional
 export DB_PASS="your_password"
 
 # AI Model Selection
-export OLLAMA_MODEL="gemma3:27b" # Optional, defaults to gemma3:27b
+export OLLAMA_MODEL="your-vl-model" # Optional, defaults to gemma3:12b-it-qat
 ```
 
 ---
@@ -195,7 +195,7 @@ Use the `takeScreenshot` command at each point in the flow where you want a base
 The `ChangeAnalyzer` module leverages two complementary pillars of analysis to ensure highly accurate regression testing:
 
 1.  **OpenCV Pixel-Level Diff Detection**: Converts screenshot pairs to grayscale and computes the absolute difference (`absdiff`). A binary threshold is applied, followed by morphological dilation and closing operations to merge nearby change regions. Contour detection then extracts bounding boxes around each modified area, which are drawn on annotated side-by-side images with numbered markers.
-2.  **Ollama Vision LLM (Multimodal)**: Both screenshots are sent to a configurable Ollama vision model (default: `gemma3:27b`) with a carefully structured prompt. The LLM examines both images and returns a detailed, numbered list of every visual difference — including the approximate location and a semantic description of what changed — enabling intelligent change detection far beyond simple pixel comparisons.
+2.  **Ollama Vision LLM (Multimodal)**: Both screenshots are sent to a configurable Ollama vision model (default: `gemma3:12b-it-qat`) with a carefully structured prompt. The LLM examines both images and returns a detailed, numbered list of every visual difference — including the approximate location and a semantic description of what changed — enabling intelligent change detection far beyond simple pixel comparisons.
 
 *The combination of precise pixel-level region detection with LLM-powered semantic descriptions provides both **where** changes occurred and **what** those changes signify to the end user.*
 

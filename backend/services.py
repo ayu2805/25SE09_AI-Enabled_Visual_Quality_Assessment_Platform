@@ -180,12 +180,15 @@ class ChangeAnalyzer:
                         "role": "user",
                         "content": (
                             "You are an expert image comparison assistant.\n"
-                            "I am providing two images. Carefully examine both and "
-                            "list ALL visual differences between Image 1 and Image 2.\n"
-                            "For each difference, describe the approximate location in the image "
-                            "(e.g., top-left, center, bottom-right) and what changed.\n"
-                            "Be precise and specific, and return your answer as numbered points only, "
-                            "without any extra messages."
+                            "I will provide two app screenshots from different versions.\n"
+                            "Carefully examine both and list ALL visual differences between Screenshot 1 and Screenshot 2.\n"
+                            "For each difference, first state the type of change in one word, "
+                            "then provide a single numbered point only, "
+                            "with a concise plain-text sentence and exactly what changed.\n"
+                            "Do not include sub-points, bullet lists, headings, "
+                            "or any rich-text formatting (use only plain text).\n"
+                            "Return only the numbered points; if there are no visual differences, "
+                            "return nothing (no words, no punctuation, no numbered list)."
                         ),
                         "images": [path1, path2],
                     }
