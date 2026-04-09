@@ -11,6 +11,7 @@ An advanced visual regression testing and change analysis platform for Android a
 
 *   **Maestro Flow Automation**: Simply provide a YAML flow file and Maestro executes it on a connected device/emulator, capturing screenshots at each `takeScreenshot` command.
 *   **Intelligent Monitoring**: Automatically collects screenshots from Maestro test runs, organized by package name and version for historical tracking.
+*   **Database-Free CLI**: Includes a standalone `cli.py` tool for executing test flows and generating image comparisons strictly using local files, bypassing the database entirely.
 *   **AI-Powered Analysis**:
     *   **LLM-Based Visual Comparison**: Uses **Ollama** (default: `gemma3:12b-it-qat`) to semantically describe every visual difference between two screenshots via multimodal vision prompting.
     *   **Pixel-Level Diff Detection**: Employs **OpenCV** (`absdiff`, thresholding, morphological operations, and contour detection) to identify and highlight changed regions with precise bounding boxes.
@@ -187,6 +188,20 @@ appId: com.example.app
 Use the `takeScreenshot` command at each point in the flow where you want a baseline/comparison screenshot captured. Once your flow is executed, the screenshots are automatically ingested by the platform.
 
 > **Note**: For more advanced automation commands, check out the [Maestro Flows Documentation](https://docs.maestro.dev/maestro-flows) and [Available Commands Reference](https://docs.maestro.dev/reference/commands-available).
+
+### 5. Using the Database-Free CLI
+
+If you prefer to bypass the database entirely, you can use the standalone `cli.py` program inside the `backend/` directory. It uses the same platform configuration but writes all results to local folders.
+
+```bash
+cd backend/
+
+# Monitor an app and save screenshots to a local directory
+python cli.py monitor ../flows/login_flow.yaml -o ./local_screenshots
+
+# Compare two local directories and generate a standalone diff report
+python cli.py compare ./local_screenshots/app/v1 ./local_screenshots/app/v2 -o ./diff_report
+```
 
 ---
 
