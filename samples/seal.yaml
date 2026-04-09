@@ -1,0 +1,17 @@
+appId: com.junkfood.seal
+---
+- launchApp:
+    clearState: true
+- tapOn: Allow
+- tapOn: Close
+- takeScreenshot: a
+- tapOn: Settings
+- takeScreenshot: b
+- tapOn: Download # "Download Directory" in 1.13.1
+- takeScreenshot: c
+- back
+- scrollUntilVisible:
+    element: About
+    direction: DOWN
+- tapOn: About
+- takeScreenshot: d
