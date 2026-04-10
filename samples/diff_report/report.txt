@@ -1,0 +1,82 @@
+Comparison: ../samples/0.0.8/ vs ../samples/1.13.1/
+==================================================
+
+Screen 1:
+Icon
+1. The icon in the top right corner changed from a rectangle to a play button.
+
+Screen 2:
+Changed
+1. The "Download" setting has been replaced with a "Battery configuration" setting.
+Changed
+2. The "Display" setting has been replaced with a "Look & feel" setting.
+Changed
+3. The "About" setting has been replaced with an "Interface & interaction" setting.
+Changed
+4. The "General" setting now includes "Yt-dlp version, notification, playlist".
+Changed
+5. The "Download" setting is now "Download directory" with a description of "Select where to store videos and audio files".
+Changed
+6. The "Format" setting now includes "File format, video quality, subtitles".
+Changed
+7. A new "Network" setting has been added with "Rate limit, downloader, cookies".
+Changed
+8. A new "Custom command" setting has been added with "Run yt-dlp command with custom template".
+
+Screen 3:
+Removed
+1. The "Yt-dlp version" section is removed.
+Removed
+2. The "Configure before download" toggle is removed.
+Removed
+3. The "Extract audio" toggle is removed.
+Removed
+4. The "Save thumbnail" toggle is removed.
+Removed
+5. The "Display error report" toggle is removed.
+Changed
+6. The "Download directory" section is renamed to "Video folder".
+Changed
+7. The icon for "Download directory" changed from a folder to a video play icon.
+Added
+8. An "Audio folder" section is added with a music note icon.
+Added
+9. A "Custom command directory" section is added with a file folder icon.
+Added
+10. An "SD card folder" section with a folder icon and a toggle switch is added.
+Added
+11. A "Save to subdirectory" section with a folder icon is added.
+Removed
+12. The "Format" section is removed.
+Removed
+13. The "Video format preference" section is removed.
+Added
+14. A "Privacy" section is added.
+Added
+15. A "Private directory" section with a lock icon and a toggle switch is added.
+Added
+16. An "Advanced" section is added.
+Added
+17. An "Output template" section with a file folder icon is added.
+Added
+18. A "Restrict filenames" section is added.
+
+Screen 4:
+Change
+1. The "Latest release" text changed from "Check updates and change logs" to "Look for change logs and new versions".
+Change
+2. A "GitHub issue" section was added with the text "Submit an issue for bug report or feature request".
+Change
+3. A "Sponsor" section was added with the text "Support this app by sponsoring on GitHub".
+Change
+4. A "Telegram channel" section was added with the URL "https://t.me/seal_app".
+Change
+5. A "Matrix space" section was added with the URL "https://matrix.to/#/#seal-space:matrix.org".
+Change
+6. The "Credits" section was moved down and the text changed from "Credits and open source software" to "Credits and libre software".
+Change
+7. An "Auto update" section was added with the text "Automatically check for the latest version on GitHub" and a checkmark icon.
+Change
+8. The "Version" number changed from "0.0.8" to "1.13.1".
+Change
+9. A circular icon was added next to the "Version" text.
