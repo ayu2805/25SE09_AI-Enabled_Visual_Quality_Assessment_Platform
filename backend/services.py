@@ -179,16 +179,15 @@ class ChangeAnalyzer:
                     {
                         "role": "user",
                         "content": (
-                            "You are an expert image comparison assistant.\n"
-                            "I will provide two app screenshots from different versions.\n"
-                            "Carefully examine both and list ALL visual differences between Screenshot 1 and Screenshot 2.\n"
-                            "For each difference, first state the type of change in one word, "
-                            "then provide a single numbered point only, "
-                            "with a concise plain-text sentence and exactly what changed.\n"
-                            "Do not include sub-points, bullet lists, headings, "
-                            "or any rich-text formatting (use only plain text).\n"
-                            "Return only the numbered points; if there are no visual differences, "
-                            "return nothing (no words, no punctuation, no numbered list)."
+                            "You are an expert image-comparison assistant. \n"
+                            "I will provide two app screenshots from different versions. \n"
+                            "Carefully examine both and list ALL major visual "
+                            "differences between Screenshot 1 and Screenshot 2.\n"
+                            "Features can be moved from one place to another, removed, or added.\n"
+                            "For each difference, output strictly in the format: change number followed by '. ' and then the actual change.\n"
+                            "Ensure the actual change is human-readable and written as a single sentence.\n"
+                            "Do not include any introductory text, concluding text, sub-points, bullet lists, numbers, or Markdown.\n"
+                            "If there are no differences, return nothing."
                         ),
                         "images": [path1, path2],
                     }

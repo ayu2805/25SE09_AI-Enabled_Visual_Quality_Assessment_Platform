@@ -1,6 +1,6 @@
 import os
 
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma3:12b-it-qat")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "ministral-3:14b-cloud")
 DIFF_THRESHOLD = 30
 MORPH_KERNEL_SIZE = 7
 DILATE_ITERATIONS = 3

@@ -2,81 +2,46 @@ Comparison: ../samples/0.0.8/ vs ../samples/1.13.1/
 ==================================================
 
 Screen 1:
-Icon
-1. The icon in the top right corner changed from a rectangle to a play button.
+1. The top-right corner now includes an additional settings icon next to the existing menu icon.
+2. The top-right corner menu icon has been slightly repositioned to the left of the new settings icon.
 
 Screen 2:
-Changed
-1. The "Download" setting has been replaced with a "Battery configuration" setting.
-Changed
-2. The "Display" setting has been replaced with a "Look & feel" setting.
-Changed
-3. The "About" setting has been replaced with an "Interface & interaction" setting.
-Changed
-4. The "General" setting now includes "Yt-dlp version, notification, playlist".
-Changed
-5. The "Download" setting is now "Download directory" with a description of "Select where to store videos and audio files".
-Changed
-6. The "Format" setting now includes "File format, video quality, subtitles".
-Changed
-7. A new "Network" setting has been added with "Rate limit, downloader, cookies".
-Changed
-8. A new "Custom command" setting has been added with "Run yt-dlp command with custom template".
+1. A new "Battery configuration" section with a lightning bolt icon and description about ignoring battery optimization has been added at the top.
+2. The "Download" section has been split into separate subsections: "General," "Download directory," "Format," and "Custom command."
+3. The "General" subsection replaces the original "Download" section and includes additional options like Yt-dlp version, notification, and playlist.
+4. A new "Download directory" subsection has been added to select where to store videos and audio files.
+5. A new "Format" subsection has been added to configure file format, video quality, and subtitles.
+6. A new "Network" subsection has been added to manage rate limit, downloader, and cookies.
+7. A new "Custom command" subsection has been added to run yt-dlp commands with custom templates.
+8. The "Display" section has been renamed to "Look & feel" and moved lower in the list.
+9. A new "Interface & interaction" section has been added to configure settings before download.
+10. The "About" section has been removed from the settings menu.
 
 Screen 3:
-Removed
-1. The "Yt-dlp version" section is removed.
-Removed
-2. The "Configure before download" toggle is removed.
-Removed
-3. The "Extract audio" toggle is removed.
-Removed
-4. The "Save thumbnail" toggle is removed.
-Removed
-5. The "Display error report" toggle is removed.
-Changed
-6. The "Download directory" section is renamed to "Video folder".
-Changed
-7. The icon for "Download directory" changed from a folder to a video play icon.
-Added
-8. An "Audio folder" section is added with a music note icon.
-Added
-9. A "Custom command directory" section is added with a file folder icon.
-Added
-10. An "SD card folder" section with a folder icon and a toggle switch is added.
-Added
-11. A "Save to subdirectory" section with a folder icon is added.
-Removed
-12. The "Format" section is removed.
-Removed
-13. The "Video format preference" section is removed.
-Added
-14. A "Privacy" section is added.
-Added
-15. A "Private directory" section with a lock icon and a toggle switch is added.
-Added
-16. An "Advanced" section is added.
-Added
-17. An "Output template" section with a file folder icon is added.
-Added
-18. A "Restrict filenames" section is added.
+1. The title at the top changed from "Download" to "Download directory."
+2. The "Download directory" option is now labeled as "Video folder" with the same path.
+3. A new option "Audio folder" with path "/storage/emulated/0/Download/Seal/Audio" was added under the General section.
+4. A new option "Custom command directory" with path "/storage/emulated/0/Download/Seal" was added under the General section.
+5. A new toggle option "SD card folder" with a description "Tap to set up directory" was added under the General section.
+6. A new toggle option "Save to subdirectory" with description "Save files in folders named as respective fields" was added under the General section.
+7. The "Configure before download" option is missing in the second screenshot.
+8. The "Extract audio" option is missing in the second screenshot.
+9. The "Save thumbnail" option is missing in the second screenshot.
+10. The "Display error report" option is missing in the second screenshot.
+11. The "Video format preference" option is missing in the second screenshot.
+12. A new section labeled "Privacy" was added, containing the option "Private directory" with description "Store downloads in a hidden directory."
+13. A new section labeled "Advanced" was added, containing the option "Output template" with description "Specify the template for output file names."
+14. A new option "Restrict filenames" with description "Limit filenames to specific characters" was added under the Advanced section.
+15. The "Yt-dlp version" option is missing in the second screenshot.
 
 Screen 4:
-Change
-1. The "Latest release" text changed from "Check updates and change logs" to "Look for change logs and new versions".
-Change
-2. A "GitHub issue" section was added with the text "Submit an issue for bug report or feature request".
-Change
-3. A "Sponsor" section was added with the text "Support this app by sponsoring on GitHub".
-Change
-4. A "Telegram channel" section was added with the URL "https://t.me/seal_app".
-Change
-5. A "Matrix space" section was added with the URL "https://matrix.to/#/#seal-space:matrix.org".
-Change
-6. The "Credits" section was moved down and the text changed from "Credits and open source software" to "Credits and libre software".
-Change
-7. An "Auto update" section was added with the text "Automatically check for the latest version on GitHub" and a checkmark icon.
-Change
-8. The "Version" number changed from "0.0.8" to "1.13.1".
-Change
-9. A circular icon was added next to the "Version" text.
+1. A new "GitHub issue" option has been added to submit bug reports or feature requests.
+2. A new "Sponsor" option has been added to support the app via GitHub sponsorships.
+3. A new "Telegram channel" option has been added with a link to the Telegram group.
+4. A new "Matrix space" option has been added with a link to the Matrix space community.
+5. The "Latest release" description changed from "Check updates and changelogs" to "Look for changelogs and new versions."
+6. The "Credits" description changed from "Credits and open source software" to "Credits and libre software."
+7. A new "Auto update" toggle option has been added to automatically check for the latest version on GitHub.
+8. The version number changed from 0.0.8 to 1.13.1.
+9. The "Version" section now includes an info icon next to the version number.
+10. The README description changed from "Check GitHub repository and README" to "Check the GitHub repository and the README."
