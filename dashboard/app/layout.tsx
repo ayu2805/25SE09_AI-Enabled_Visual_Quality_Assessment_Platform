@@ -31,7 +31,7 @@ export default function RootLayout({
         <Sidebar />
         <div className="flex-1 flex flex-col h-full relative overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-neutral-900/40 via-neutral-950 to-neutral-950">
           <Header />
-          <main className="flex-1 overflow-y-auto w-full relative z-0 scroll-smooth">
+          <main className="flex-1 overflow-y-auto w-full relative scroll-smooth">
             <div className="p-8 max-w-[1600px] mx-auto min-h-full flex flex-col relative w-full">
               {children}
             </div>

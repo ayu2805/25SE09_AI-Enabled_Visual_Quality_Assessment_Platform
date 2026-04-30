@@ -1,5 +1,7 @@
 import threading
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+import hashlib
+from typing import List
+from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, File, Form
 from fastapi.responses import Response
 
 from database import db_connection
@@ -235,6 +237,25 @@ def get_screenshots():
         {"id": r[0], "package": r[1], "version": r[2], "image_hash": r[3], "date": r[4]}
         for r in rows
     ]
+
+@router.post("/screenshots")
+async def upload_screenshots(
+    package: str = Form(...),
+    version: str = Form(...),
+    files: List[UploadFile] = File(...)
+):
+    with db_connection() as conn:
+        cur = conn.cursor()
+        for file in files:
+            content = await file.read()
+            img_hash = hashlib.md5(content).hexdigest()
+            cur.execute(
+                "INSERT INTO screenshots (package, version, image_hash, image_data) VALUES (%s, %s, %s, %s)",
+                (package, version, img_hash, content)
+            )
+        conn.commit()
+        cur.close()
+    return {"status": "uploaded", "count": len(files)}
 
 @router.delete("/screenshots/{screenshot_id}")
 def delete_screenshot(screenshot_id: int):
