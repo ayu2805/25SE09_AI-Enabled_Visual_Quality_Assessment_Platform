@@ -37,9 +37,9 @@ export default function Dashboard() {
   }, []);
 
   const cards = [
-    { title: "Total Flows", value: stats.flows, icon: ListTree, color: "text-blue-500", bg: "bg-blue-500/10", border: "border-blue-500/20" },
-    { title: "Comparison Reports", value: stats.reports, icon: FileVideo, color: "text-purple-500", bg: "bg-purple-500/10", border: "border-purple-500/20" },
-    { title: "Screenshots App Versions", value: stats.screenshots, icon: Activity, color: "text-emerald-500", bg: "bg-emerald-500/10", border: "border-emerald-500/20" },
+    { title: "Total Flows", value: stats.flows, icon: ListTree, color: "text-blue-500", bg: "bg-blue-500/10", border: "border-blue-500/20", href: "/flows" },
+    { title: "Comparison Reports", value: stats.reports, icon: FileVideo, color: "text-purple-500", bg: "bg-purple-500/10", border: "border-purple-500/20", href: "/reports" },
+    { title: "Screenshots App Versions", value: stats.screenshots, icon: Activity, color: "text-emerald-500", bg: "bg-emerald-500/10", border: "border-emerald-500/20", href: "/screenshots" },
   ];
 
   return (
@@ -53,7 +53,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {cards.map((card, i) => (
-          <div key={i} className={cn("p-6 rounded-3xl border bg-neutral-900/40 backdrop-blur-sm flex flex-col gap-6 relative overflow-hidden group transition-all hover:bg-neutral-900/60", card.border)}>
+          <Link key={i} href={card.href} className={cn("p-6 rounded-3xl border bg-neutral-900/40 backdrop-blur-sm flex flex-col gap-6 relative overflow-hidden group transition-all hover:bg-neutral-900/60 cursor-pointer hover:border-neutral-500/30", card.border)}>
             <div className={cn("absolute right-0 top-0 w-32 h-32 blur-[64px] rounded-full translate-x-1/2 -translate-y-1/2 transition-opacity opacity-20 group-hover:opacity-40", card.bg)} />
             <div className="flex justify-between items-start">
               <div className="flex flex-col gap-1">
@@ -71,7 +71,7 @@ export default function Dashboard() {
               <Clock className="w-3.5 h-3.5" />
               <span>Updated just now</span>
             </div>
-          </div>
+          </Link>
         ))}
       </div>
 
