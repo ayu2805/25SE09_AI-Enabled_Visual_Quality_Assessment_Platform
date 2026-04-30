@@ -141,13 +141,13 @@ uvicorn main:app --reload
 
 ```bash
 # For Arch Linux
-sudo pacman -Syu python-fastapi python-numpy python-opencv mysql-connector-python3 python-pydantic uvicorn # python-ollama is available in AUR
+sudo pacman -Syu python-fastapi python-python-multipart python-numpy python-opencv mysql-connector-python3 python-pydantic uvicorn # python-ollama is available in AUR
 
 # For RHEL/Fedora
-sudo dnf install python3-fastapi python3-numpy python3-ollama python3-opencv mysql-connector-python3 python3-pydantic uvicorn
+sudo dnf install python3-fastapi python3-python-multipart python3-numpy python3-ollama python3-opencv mysql-connector-python3 python3-pydantic uvicorn
 
 # For Debian/Ubuntu
-sudo apt install python3-fastapi python3-numpy python3-ollama python3-opencv python3-mysql.connector python3-pydantic uvicorn
+sudo apt install python3-fastapi python3-python-multipart python3-numpy python3-ollama python3-opencv python3-mysql.connector python3-pydantic uvicorn
 ```
 *(After installing system packages, start the server using `cd backend/ && uvicorn main:app --reload`)*
 </details>
